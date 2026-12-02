@@ -3,7 +3,10 @@
 import numpy as np
 import pytest
 
-from tuiml._cpp_ext import stats as cpp_stats
+try:
+    from tuiml._cpp_ext import stats as cpp_stats
+except ImportError:
+    from tuiml._cpp import _py_stats as cpp_stats
 from tuiml.algorithms.anomaly import (
     ABODDetector,
     COPODDetector,

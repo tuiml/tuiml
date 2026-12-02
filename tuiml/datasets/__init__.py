@@ -68,6 +68,8 @@ from tuiml.datasets.loaders import (
     load_jsonl,
     save_jsonl,
     load_json_nested,
+    # Hugging Face Hub
+    load_hf_dataset,
     # Dataset class
     Dataset,
 )
@@ -152,6 +154,7 @@ __all__ = [
     "load_jsonl",
     "save_jsonl",
     "load_json_nested",
+    "load_hf_dataset",
     "Dataset",
     # ==========================================================================
     # Built-in Datasets

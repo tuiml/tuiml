@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "tuiml"
-version = "0.2.0"
+version = "0.2.1.dev0"
 description = "An open-source agentic ML ecosystem with a clean Python API, MCP server for AI agents, and a community Hub for sharing algorithms, datasets, and models"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -87,6 +87,15 @@ dev = [
 sklearn = ["scikit-learn>=1.7.0"]
 capymoa = ["capymoa>=0.14.0"]
 weka = ["python-weka-wrapper3>=0.3.0"]
+keras-torch = ["keras>=3.0.0", "torch>=2.2.0"]
+huggingface = [
+    "transformers>=4.36.0",
+    "torch>=2.2.0",
+    "peft>=0.7.0",
+    "datasets>=2.14.0",
+    "diffusers>=0.25.0",
+    "safetensors>=0.4.0",
+]
 
 # No-op alias. The three boosting libraries are required dependencies, so this
 # resolves to what you already have. Kept so that existing Dockerfiles and CI
@@ -126,6 +135,12 @@ backends = [
     "scikit-learn>=1.7.0",
     "capymoa>=0.14.0",
     "python-weka-wrapper3>=0.3.0",
+    "keras>=3.0.0",
+    "transformers>=4.36.0",
+    "peft>=0.7.0",
+    "datasets>=2.14.0",
+    "diffusers>=0.25.0",
+    "safetensors>=0.4.0",
 ]
 
 # Everything: every wrapper backend, the neural models and the pretrained
@@ -139,6 +154,12 @@ all = [
     "capymoa>=0.14.0",
     "python-weka-wrapper3>=0.3.0",
     "torch>=2.2.0",
+    "keras>=3.0.0",
+    "transformers>=4.36.0",
+    "peft>=0.7.0",
+    "datasets>=2.14.0",
+    "diffusers>=0.25.0",
+    "safetensors>=0.4.0",
     "tabicl>=2.1.0",
 ]
 # Pretrained tabular foundation models — `foundation.TabICLClassifier` and

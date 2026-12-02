@@ -222,6 +222,7 @@ class Registry:
             "tuiml.capymoa",
             "tuiml.weka",
             "tuiml.foundation",
+            "tuiml.keras_torch",
         ):
             try:
                 importlib.import_module(module)

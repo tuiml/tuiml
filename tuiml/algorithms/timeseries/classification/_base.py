@@ -8,6 +8,20 @@ import numpy as np
 
 from tuiml.base.algorithms import Classifier
 
+try:
+    from tuiml._cpp_ext import timeseries as _cpp_ts
+except (ImportError, ModuleNotFoundError):
+    _cpp_ts = None
+
+
+def _require_cpp_timeseries(caller: str = "Time-series classification") -> None:
+    """Raise an actionable error when the compiled timeseries kernel is missing."""
+    if _cpp_ts is None:
+        raise RuntimeError(
+            f"{caller} requires the compiled C++ backend (_cpp_ext). "
+            "Reinstall tuiml with a C++17 compiler available."
+        )
+
 
 def as_panel(X: np.ndarray) -> np.ndarray:
     """Coerce time-series input to the canonical 3-D panel layout.
@@ -97,6 +111,7 @@ class TimeSeriesClassifier(Classifier):
         y : np.ndarray of shape (n_samples,)
             Labels as an array.
         """
+        _require_cpp_timeseries(type(self).__name__)
         panel = as_panel(X)
         y = np.asarray(y)
         if len(panel) != len(y):
@@ -122,6 +137,7 @@ class TimeSeriesClassifier(Classifier):
             Canonical panel.
         """
         self._check_is_fitted()
+        _require_cpp_timeseries(type(self).__name__)
         panel = as_panel(X)
         if panel.shape[1] != self.n_channels_:
             raise ValueError(

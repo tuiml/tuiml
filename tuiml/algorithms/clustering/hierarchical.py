@@ -7,7 +7,10 @@ from dataclasses import dataclass
 
 from tuiml.base.algorithms import Clusterer, clusterer
 from tuiml.algorithms.clustering.distance import pairwise_distances
-from tuiml._cpp_ext import clustering as _clu_cpp
+try:
+    from tuiml._cpp_ext import clustering as _clu_cpp
+except (ImportError, ModuleNotFoundError):
+    _clu_cpp = None
 
 @dataclass
 class ClusterNode:
@@ -237,7 +240,13 @@ class AgglomerativeClusterer(Clusterer):
         if X.ndim == 1:
             X = X.reshape(-1, 1)
 
-        labels = _clu_cpp.hierarchical_fit(X, self.n_clusters, self.linkage)
+        if _clu_cpp is not None:
+            labels = _clu_cpp.hierarchical_fit(X, self.n_clusters, self.linkage)
+        else:
+            from scipy.cluster.hierarchy import linkage, fcluster
+            method = "ward" if self.linkage == "ward" else self.linkage
+            Z = linkage(X, method=method)
+            labels = fcluster(Z, t=self.n_clusters, criterion="maxclust") - 1
         self.labels_ = np.asarray(labels)
         self.n_clusters_ = self.n_clusters
 

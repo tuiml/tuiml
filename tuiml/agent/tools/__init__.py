@@ -47,10 +47,14 @@ from .data import (
 )
 from .discovery import describe as _describe, list_components as _list
 from .notebook import export as _export
+from . import neural as _neural
+from . import huggingface as _huggingface
+from . import peft as _peft
 from .system import info as _info, self_update as _self_update, restart as _restart, serving as _serving
 from .workflow import (
     benchmark as _benchmark,
     evaluate as _evaluate,
+    partial_fit as _partial_fit,
     plot as _plot,
     predict as _predict,
     save_model as _save_model,
@@ -64,6 +68,7 @@ from .workflow import (
 
 SPECS: List[ToolSpec] = [
     _train.SPEC,
+    _partial_fit.SPEC,
     _predict.SPEC,
     _evaluate.SPEC,
     _benchmark.SPEC,
@@ -93,6 +98,24 @@ SPECS: List[ToolSpec] = [
     _files.SPEC,
     _search_source.SPEC,
     _edit.SPEC,
+    _neural.LIST_LAYERS_SPEC,
+    _neural.VALIDATE_SEQUENCE_SPEC,
+    _neural.LIST_MODELS_SPEC,
+    _neural.LIST_HF_MODELS_SPEC,
+    _neural.HARDWARE_STATUS_SPEC,
+    _neural.TRAIN_ASYNC_SPEC,
+    _neural.JOB_STATUS_SPEC,
+    _neural.EXPLAIN_SPEC,
+    _huggingface.GENERATE_IMAGE_SPEC,
+    _huggingface.VLM_ANALYZE_SPEC,
+    _huggingface.VQA_SPEC,
+    _huggingface.TEXT_GENERATE_SPEC,
+    _huggingface.EMBED_TEXT_SPEC,
+    _huggingface.EMBED_IMAGE_SPEC,
+    _huggingface.ZERO_SHOT_SPEC,
+    _huggingface.TRANSCRIBE_AUDIO_SPEC,
+    _huggingface.CLIP_MATCH_SPEC,
+    _peft.PEFT_TRAIN_SPEC,
 ]
 
 _BY_NAME: Dict[str, ToolSpec] = {}
@@ -113,6 +136,9 @@ DISCOVERY_TOOLS: Dict[str, Dict] = {
 }
 CODE_TOOLS: Dict[str, Dict] = {
     s.name: s.as_mcp_tool() for s in SPECS if s.group == "code"
+}
+ANALYSIS_TOOLS: Dict[str, Dict] = {
+    s.name: s.as_mcp_tool() for s in SPECS if s.group == "analysis"
 }
 
 TOOL_EXECUTORS = {s.name: s.execute for s in SPECS}
@@ -217,15 +243,107 @@ def is_reproducible(tool_name: str) -> bool:
     return True if spec is None else spec.reproducible
 
 
+DOCS_TOOLS: Dict[str, Dict] = {
+    "tuiml_docs": {
+        "name": "tuiml_docs",
+        "description": "Fetch the full unabridged documentation and parameter schemas for any TuiML tool. Use this to lookup valid enum values, available metrics, plot types, etc.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target_tool": {
+                    "type": "string",
+                    "description": "The name of the tool to lookup (e.g., 'tuiml_train', 'tuiml_plot').",
+                }
+            },
+            "required": ["target_tool"],
+        },
+    }
+}
+
+
+def minify_tool_schema(schema: Dict[str, Any]) -> Dict[str, Any]:
+    """Recursively strip enums and long descriptions from a tool schema."""
+    import copy
+
+    minified = copy.deepcopy(schema)
+    tool_name = minified.get("name", "unknown_tool")
+
+    def _walk(node: Dict[str, Any]):
+        if not isinstance(node, dict):
+            return
+
+        if "enum" in node and isinstance(node["enum"], list) and len(node["enum"]) > 3:
+            del node["enum"]
+            if "description" in node:
+                node["description"] += (
+                    f" (Enum values hidden. Call tuiml_docs(tool_name='{tool_name}') for list.)"
+                )
+            else:
+                node["description"] = f"Call tuiml_docs(tool_name='{tool_name}') for allowed values."
+
+        if "description" in node and isinstance(node["description"], str):
+            desc = node["description"]
+            if len(desc) > 80:
+                first_sentence = desc.split(". ")[0]
+                if len(first_sentence) > 80:
+                    first_sentence = first_sentence[:77] + "..."
+                node["description"] = (
+                    f"{first_sentence}. (Call tuiml_docs(tool_name='{tool_name}') for details.)"
+                )
+
+        for k, v in node.items():
+            if isinstance(v, dict):
+                _walk(v)
+            elif isinstance(v, list):
+                for item in v:
+                    if isinstance(item, dict):
+                        _walk(item)
+
+    if "inputSchema" in minified:
+        _walk(minified["inputSchema"])
+
+    if "description" in minified and isinstance(minified["description"], str):
+        desc = minified["description"]
+        if len(desc) > 120:
+            first_sentence = desc.split(". ")[0]
+            if len(first_sentence) > 120:
+                first_sentence = first_sentence[:117] + "..."
+            minified["description"] = (
+                f"{first_sentence}. (Call tuiml_docs(tool_name='{tool_name}') for full documentation.)"
+            )
+
+    return minified
+
+
+def _unminified_workflow_tools() -> Dict[str, Dict]:
+    return {**WORKFLOW_TOOLS, **DISCOVERY_TOOLS, **CODE_TOOLS, **ANALYSIS_TOOLS, **DOCS_TOOLS}
+
+
+def execute_docs(**kwargs) -> Dict[str, Any]:
+    target_tool = kwargs.get("target_tool")
+    if not target_tool:
+        return {"status": "error", "error": "target_tool is required"}
+
+    all_tools = _unminified_workflow_tools()
+    if target_tool in all_tools:
+        return {"status": "success", "docs": all_tools[target_tool]}
+    return {"status": "error", "error": f"Tool '{target_tool}' not found in documentation."}
+
+
 def get_workflow_tools() -> Dict[str, Dict]:
-    """Get all workflow, discovery and code tool schemas.
+    """Get all workflow, discovery, code and analysis tool schemas.
 
     Returns
     -------
     tools : dict
         Mapping of tool name to its MCP input schema definition.
     """
-    return {**WORKFLOW_TOOLS, **DISCOVERY_TOOLS, **CODE_TOOLS}
+    import os
+
+    tools = _unminified_workflow_tools()
+    if os.environ.get("TUIML_MCP_MINIFIED_SCHEMA", "0") == "1":
+        return {name: minify_tool_schema(schema) for name, schema in tools.items()}
+    return tools
 
 
 def execute_tool(tool_name: str, **kwargs) -> Dict[str, Any]:
@@ -270,6 +388,9 @@ def execute_tool(tool_name: str, **kwargs) -> Dict[str, Any]:
         kwargs['random_seed'] = random_seed
 
     # Check workflow tools first
+    if tool_name == "tuiml_docs":
+        return execute_docs(**kwargs)
+
     spec = _BY_NAME.get(tool_name)
     if spec is not None:
         result = spec.execute(**kwargs)
@@ -317,6 +438,7 @@ __all__ = [
     "WORKFLOW_TOOLS",
     "DISCOVERY_TOOLS",
     "CODE_TOOLS",
+    "ANALYSIS_TOOLS",
     "TOOL_EXECUTORS",
     "OUTPUT_SCHEMAS",
     "COMPONENT_OUTPUT_SCHEMA",

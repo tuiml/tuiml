@@ -8,7 +8,10 @@ from tuiml.base.algorithms import Classifier, classifier, Regressor, regressor
 from tuiml.algorithms.neighbors.search import (
     NearestNeighborSearch, BruteForceSearch, KDTree, BallTree
 )
-from tuiml._cpp_ext import neighbors as _cpp_nn
+try:
+    from tuiml._cpp_ext import neighbors as _cpp_nn
+except (ImportError, ModuleNotFoundError):
+    _cpp_nn = None
 
 
 def _inverse_weights(distances: np.ndarray, squared: bool = False) -> np.ndarray:

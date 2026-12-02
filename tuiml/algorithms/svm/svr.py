@@ -4,7 +4,10 @@ import numpy as np
 from typing import Dict, List, Any, Optional, Callable
 
 from tuiml.base.algorithms import Regressor, regressor
-from tuiml._cpp_ext import svm as _cpp_svm
+try:
+    from tuiml._cpp_ext import svm as _cpp_svm
+except (ImportError, ModuleNotFoundError):
+    _cpp_svm = None
 
 @regressor(tags=["svm", "regression", "kernel"], version="1.0.0")
 class SVR(Regressor):
@@ -389,6 +392,12 @@ class SVR(Regressor):
 
         if X.ndim == 1:
             X = X.reshape(-1, 1)
+
+        if _cpp_svm is None:
+            raise RuntimeError(
+                "SVR requires the compiled C++ backend (_cpp_ext). "
+                "For browser/WASM environments, use LinearRegression or RandomForestRegressor."
+            )
 
         self._X_train = X
         self._y_train = np.ascontiguousarray(y, dtype=np.float64)

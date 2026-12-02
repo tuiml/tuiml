@@ -22,7 +22,7 @@ from tuiml.algorithms.trees._core.splitters import (
 
 try:
     from tuiml._cpp import tree as cpp_tree
-    HAS_CPP = True
+    HAS_CPP = cpp_tree is not None
 except ImportError:
     HAS_CPP = False
 

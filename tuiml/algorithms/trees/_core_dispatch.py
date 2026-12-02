@@ -15,7 +15,10 @@ from __future__ import annotations
 import numpy as np
 from typing import Optional, Tuple
 
-from tuiml._cpp_ext import tree as _cpp_tree
+try:
+    from tuiml._cpp_ext import tree as _cpp_tree
+except (ImportError, ModuleNotFoundError):
+    _cpp_tree = None
 
 from ._core.nodes import TreeNode
 
@@ -64,6 +67,11 @@ def best_split_classifier(
     best_gain : float
         Impurity reduction of the best split.
     """
+    if _cpp_tree is None:
+        from ._core.splitters import best_split_classifier as _py_best_split
+        return _py_best_split(
+            X, y, criterion, n_classes, min_samples_leaf, rng, max_features
+        )
     seed = int(rng.randint(0, 2**31))
     mf = max_features if max_features is not None else X.shape[1]
     X_c = np.ascontiguousarray(X, dtype=np.float64)
@@ -107,6 +115,11 @@ def best_split_regressor(
     best_gain : float
         Impurity reduction of the best split.
     """
+    if _cpp_tree is None:
+        from ._core.splitters import best_split_regressor as _py_best_split
+        return _py_best_split(
+            X, y, criterion, min_samples_leaf, rng, max_features
+        )
     seed = int(rng.randint(0, 2**31))
     mf = max_features if max_features is not None else X.shape[1]
     X_c = np.ascontiguousarray(X, dtype=np.float64)
@@ -227,6 +240,20 @@ def build_classifier_tree_cpp(X, y, config, rng):
         (feature, threshold, children_left, children_right, value) arrays
         for C++ batch prediction.
     """
+    if _cpp_tree is None:
+        from ._core.builders import _build_classifier_subtree
+        from ._core.nodes import flatten_tree
+        root = _build_classifier_subtree(X, y, config, rng, depth=0)
+        flat_obj = flatten_tree(root, config.n_classes)
+        flat = (
+            flat_obj.feature,
+            flat_obj.threshold,
+            flat_obj.children_left,
+            flat_obj.children_right,
+            flat_obj.value,
+        )
+        return root, flat
+
     seed = int(rng.randint(0, 2**31))
     mf = config.max_features if config.max_features is not None else X.shape[1]
     max_depth = config.max_depth if config.max_depth is not None else -1
@@ -267,6 +294,20 @@ def build_regressor_tree_cpp(X, y, config, rng):
     flat : tuple
         (feature, threshold, children_left, children_right, value) arrays.
     """
+    if _cpp_tree is None:
+        from ._core.builders import _build_regressor_subtree
+        from ._core.nodes import flatten_tree
+        root = _build_regressor_subtree(X, y, config, rng, depth=0)
+        flat_obj = flatten_tree(root, value_width=1)
+        flat = (
+            flat_obj.feature,
+            flat_obj.threshold,
+            flat_obj.children_left,
+            flat_obj.children_right,
+            flat_obj.value,
+        )
+        return root, flat
+
     seed = int(rng.randint(0, 2**31))
     mf = config.max_features if config.max_features is not None else X.shape[1]
     max_depth = config.max_depth if config.max_depth is not None else -1
@@ -302,6 +343,20 @@ def predict_batch_cpp(flat, X):
     result : np.ndarray of shape (n_samples, value_width)
         Leaf values for each sample.
     """
+    if _cpp_tree is None:
+        from ._core.predict import predict_batch
+        from ._core.nodes import FlattenedTree
+        feat_arr, thresh_arr, left_arr, right_arr, val_arr = flat
+        flat_obj = FlattenedTree(
+            feature=feat_arr,
+            threshold=thresh_arr,
+            children_left=left_arr,
+            children_right=right_arr,
+            value=val_arr,
+            n_nodes=len(feat_arr),
+        )
+        return predict_batch(flat_obj, X)
+
     feat_arr, thresh_arr, left_arr, right_arr, val_arr = flat
     X_c = np.ascontiguousarray(X, dtype=np.float64)
     return _cpp_tree.predict_batch(feat_arr, thresh_arr, left_arr, right_arr,

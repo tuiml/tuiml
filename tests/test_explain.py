@@ -6,7 +6,10 @@ import math
 import numpy as np
 import pytest
 
-from tuiml._cpp_ext import shapley as cpp_shapley
+try:
+    from tuiml._cpp_ext import shapley as cpp_shapley
+except ImportError:
+    cpp_shapley = None
 from tuiml.algorithms.trees import (
     DecisionTreeClassifier,
     DecisionTreeRegressor,

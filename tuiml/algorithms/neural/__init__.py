@@ -16,9 +16,11 @@ from tuiml.algorithms.neural.perceptron import (
     PerceptronClassifier,
 )
 from tuiml.algorithms.neural.multilayer_perceptron import MultilayerPerceptronClassifier, MultilayerPerceptronRegressor
+from tuiml.algorithms.neural.zero_shot import HFZeroShotClassifier
 
 __all__ = [
     "PerceptronClassifier",
     "MultilayerPerceptronClassifier",
     "MultilayerPerceptronRegressor",
+    "HFZeroShotClassifier",
 ]

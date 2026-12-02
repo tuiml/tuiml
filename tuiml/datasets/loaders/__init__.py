@@ -41,6 +41,7 @@ from tuiml.datasets.loaders.parquet import load_parquet, save_parquet, load_parq
 from tuiml.datasets.loaders.json import (
     load_json, save_json, load_jsonl, save_jsonl, load_json_nested
 )
+from tuiml.datasets.loaders.huggingface import load_hf_dataset
 from tuiml.datasets.loaders.auto import load, save
 
 __all__ = [
@@ -73,6 +74,8 @@ __all__ = [
     "load_jsonl",
     "save_jsonl",
     "load_json_nested",
+    # Hugging Face Hub
+    "load_hf_dataset",
     # Auto-detect
     "load",
     "save",

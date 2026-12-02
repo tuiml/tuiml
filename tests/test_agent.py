@@ -14,7 +14,7 @@ import tempfile
 import traceback
 import matplotlib
 import matplotlib.pyplot as plt
-from tuiml.agent.tools import _state, execute_tool, record_session_call
+from tuiml.agent.tools import _state, record_session_call
 
 
 # --------------------------------------------------------------------------
@@ -26,6 +26,24 @@ NOT_EXECUTED = {
         "kills every running tuiml-mcp process on the machine, including the "
         "ones serving the developer's own editor"
     ),
+    "tuiml_neural_list_layers": "requires keras-torch extra; tested in test_keras_torch_enhancements.py",
+    "tuiml_neural_validate_sequence": "requires keras-torch extra; tested in test_keras_torch_enhancements.py",
+    "tuiml_neural_list_models": "requires keras-torch extra; tested in test_keras_torch_enhancements.py",
+    "tuiml_neural_list_hf_models": "requires huggingface extra; tested in test_keras_torch_huggingface.py",
+    "tuiml_neural_hardware_status": "requires keras-torch extra; tested in test_keras_torch_enhancements.py",
+    "tuiml_neural_train_async": "requires keras-torch extra; tested in test_keras_torch_enhancements.py",
+    "tuiml_neural_job_status": "requires keras-torch extra; tested in test_keras_torch_enhancements.py",
+    "tuiml_neural_explain": "requires keras-torch extra; tested in test_keras_torch_enhancements.py",
+    "tuiml_hf_generate_image": "requires diffusers extra and GPU memory; tested in test_mcp_huggingface.py",
+    "tuiml_hf_vlm_analyze": "requires vision transformer extra; tested in test_mcp_huggingface.py",
+    "tuiml_hf_vqa": "requires vqa transformer extra; tested in test_mcp_huggingface.py",
+    "tuiml_hf_text_generate": "requires transformers extra; tested in test_mcp_huggingface.py",
+    "tuiml_hf_embed_text": "requires transformers extra; tested in test_mcp_huggingface.py",
+    "tuiml_hf_embed_image": "requires vision transformer extra; tested in test_mcp_huggingface.py",
+    "tuiml_hf_zero_shot_classify": "requires nli transformer extra; tested in test_mcp_huggingface.py",
+    "tuiml_hf_transcribe_audio": "requires whisper extra; tested in test_mcp_huggingface.py",
+    "tuiml_hf_clip_match": "requires clip extra; tested in test_mcp_huggingface.py",
+    "tuiml_peft_train": "requires peft/diffusers extras and GPU memory; tested in test_mcp_peft.py",
 }
 
 
@@ -82,6 +100,7 @@ EXECUTION_ORDER = [
     "tuiml_select_features",
     # Modelling — train first, everything downstream needs its model_id
     "tuiml_train",
+    "tuiml_partial_fit",
     "tuiml_predict",
     "tuiml_evaluate",
     "tuiml_save_model",
@@ -158,6 +177,7 @@ def _arguments_for(name, context, tmp_path):
             "algorithm_params": {"n_estimators": 10},
             "random_seed": 42,
         },
+        "tuiml_partial_fit": {"model_id": model_id, "data": "iris"},
         "tuiml_predict": {"model_id": model_id, "data": "iris"},
         "tuiml_evaluate": {
             "model_id": model_id, "data": "iris", "target": "class",

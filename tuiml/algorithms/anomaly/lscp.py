@@ -412,7 +412,12 @@ class LSCPDetector(Classifier):
         regions : list of np.ndarray
             Training-set indices forming each sample's local region.
         """
-        from tuiml._cpp_ext import distance as _cpp_distance
+        try:
+            from tuiml._cpp_ext import distance as _cpp_distance
+            _has_cpp_dist = True
+        except (ImportError, ModuleNotFoundError):
+            _has_cpp_dist = False
+            from scipy.spatial.distance import cdist
 
         # None is resolved to a fixed seed so a default-constructed detector is
         # deterministic: subspace sampling happens at predict time, so an
@@ -428,12 +433,15 @@ class LSCPDetector(Classifier):
             width = rng.integers(max(1, n_features // 2), n_features + 1)
             columns = rng.choice(n_features, size=int(width), replace=False)
 
-            distances = np.asarray(
-                _cpp_distance.euclidean(
-                    np.ascontiguousarray(X[:, columns]),
-                    np.ascontiguousarray(self.X_train_[:, columns]),
+            if _has_cpp_dist:
+                distances = np.asarray(
+                    _cpp_distance.euclidean(
+                        np.ascontiguousarray(X[:, columns]),
+                        np.ascontiguousarray(self.X_train_[:, columns]),
+                    )
                 )
-            )
+            else:
+                distances = np.asarray(cdist(X[:, columns], self.X_train_[:, columns]))
             nearest = np.argpartition(distances, region_size - 1, axis=1)[
                 :, :region_size
             ]

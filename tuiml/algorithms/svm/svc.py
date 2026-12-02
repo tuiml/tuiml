@@ -4,7 +4,10 @@ import numpy as np
 from typing import Dict, List, Any, Optional, Tuple, Union
 
 from tuiml.base.algorithms import Classifier, classifier
-from tuiml._cpp_ext import svm as _cpp_svm
+try:
+    from tuiml._cpp_ext import svm as _cpp_svm
+except (ImportError, ModuleNotFoundError):
+    _cpp_svm = None
 
 @classifier(tags=["functions", "svm", "kernel"], version="1.0.0")
 class SVC(Classifier):
@@ -429,6 +432,13 @@ class SVC(Classifier):
 
         if X.ndim == 1:
             X = X.reshape(-1, 1)
+
+        if _cpp_svm is None:
+            raise RuntimeError(
+                "SVC requires the compiled C++ backend (_cpp_ext). "
+                "For browser/WASM environments, use DecisionTreeClassifier, "
+                "RandomForestClassifier, NaiveBayesClassifier, or LogisticRegression."
+            )
 
         n_samples, n_features = X.shape
         self.classes_ = np.unique(y)

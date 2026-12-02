@@ -49,10 +49,10 @@ def _data_load_lines(data: str) -> List[str]:
     """
     if data and os.path.isfile(os.path.expanduser(data)):
         return [
-            f"import pandas as _pd\n",
+            "import pandas as _pd\n",
             f"_df = _pd.read_csv({repr(data)})\n",
-            f"_X = _df.iloc[:, :-1].values\n",
-            f"_y = _df.iloc[:, -1].values",
+            "_X = _df.iloc[:, :-1].values\n",
+            "_y = _df.iloc[:, -1].values",
         ]
     # assume builtin dataset name
     return [f"_dataset = load_dataset({repr(data)})"]
@@ -720,7 +720,7 @@ def _translate_call(call: Dict, train_counter: List[int],
             # transformations before scoring, so the metrics reflect the real
             # pipeline.
             f"eval_metrics = {var}.evaluate(\n",
-            f"    _dataset.X, _dataset.y,\n",
+            "    _dataset.X, _dataset.y,\n",
         ]
         if metrics:
             code.append(f"    metrics={repr(metrics)},\n")
@@ -802,7 +802,7 @@ def _translate_call(call: Dict, train_counter: List[int],
             *_data_load_lines(data), "\n",
             f"_cls = _registry.get({repr(algo)})\n",
             f"tuner = {tuner_cls}(\n",
-            f"    estimator=_cls(),\n",
+            "    estimator=_cls(),\n",
             f"    {param_kw}={repr(param_grid)},\n",
             f"    cv={cv},\n",
             f"    scoring={repr(scoring)},\n",
@@ -924,12 +924,12 @@ def _translate_call(call: Dict, train_counter: List[int],
         # round-trips through them too, carrying its steps along.
         code = [
             f"{model_var}.save({repr(dest)})\n",
-            f"print('Model saved to {dest}')\n",
+            f"print('Model saved to ' + {repr(dest)})\n",
             "\n",
-            f"# Verify reload\n",
-            f"from tuiml.base.algorithms import Algorithm\n",
+            "# Verify reload\n",
+            "from tuiml.base.algorithms import Algorithm\n",
             f"_reloaded = Algorithm.load({repr(dest)})\n",
-            f"print('Reloaded:', _reloaded)",
+            "print('Reloaded:', _reloaded)",
         ]
         return md, code
 

@@ -6,7 +6,10 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from tuiml._cpp_ext import stats as _cpp_stats
+try:
+    from tuiml._cpp_ext import stats as _cpp_stats
+except (ImportError, ModuleNotFoundError):
+    from tuiml._cpp import _py_stats as _cpp_stats
 from tuiml.base.algorithms import Classifier, anomaly_detector
 
 

@@ -222,7 +222,7 @@ def _strip_none(obj):
 # subprocess whose output it captures, so without these the client sees nothing
 # at all for up to five minutes. Module-level, alongside the formatter it pairs
 # with, so the wiring can be asserted on without building a server.
-_PROGRESS_TOOLS = {"tuiml_tune", "tuiml_benchmark", "tuiml_self_update"}
+_PROGRESS_TOOLS = {"tuiml_tune", "tuiml_benchmark", "tuiml_self_update", "tuiml_peft_train"}
 
 
 def _format_progress(info: Dict[str, Any]) -> str:
@@ -233,8 +233,8 @@ def _format_progress(info: Dict[str, Any]) -> str:
     info : dict
         Progress payload from a workflow tool. The ``"type"`` key selects
         the format: ``"tune_progress"``, ``"benchmark_progress"``,
-        ``"experiment_progress"`` or ``"update_progress"``; anything else
-        is JSON-dumped as-is.
+        ``"experiment_progress"``, ``"update_progress"`` or ``"peft_progress"``;
+        anything else is JSON-dumped as-is.
 
     Returns
     -------
@@ -275,6 +275,14 @@ def _format_progress(info: Dict[str, Any]) -> str:
         # Phase transitions rather than iterations: the message already reads
         # as a sentence ("Installing tuiml via uv-tool, ..."), so pass it through.
         return f"[Update] {info.get('message') or info.get('phase', '?')}"
+    elif ptype == 'peft_progress':
+        phase = info.get('phase', 'training')
+        if phase != 'training':
+            return f"[PEFT] {phase.replace('_', ' ').capitalize()}..."
+        epoch = info.get('epoch', '?')
+        total = info.get('total_epochs', '?')
+        loss = info.get('loss', 0.0)
+        return f"[PEFT Epoch {epoch}/{total}] loss={loss:.5f}"
     else:
         return json.dumps(info, default=str)
 
@@ -305,7 +313,7 @@ def create_server() -> "Server":
     # Tools that return image content blocks cannot use outputSchema
     # (MCP validates structured output against the schema, but image
     # responses use [TextContent, ImageContent] which is unstructured)
-    IMAGE_TOOLS = {"tuiml_plot"}
+    IMAGE_TOOLS = {"tuiml_plot", "tuiml_hf_generate_image"}
 
     def _build_tools() -> Dict[str, Tool]:
         """Build the exposed tool set, keyed by name.
@@ -564,27 +572,39 @@ def create_server() -> "Server":
         except ImportError:
             pass
 
+        # Hugging Face resources
+        resources.append(Resource(
+            uri="tuiml://huggingface/models",
+            name="huggingface_models",
+            description="Catalog of tested and recommended Hugging Face models by task and modality",
+            mime_type="application/json"
+        ))
+        resources.append(Resource(
+            uri="tuiml://huggingface/cache",
+            name="huggingface_cache",
+            description="List of locally cached Hugging Face models and checkpoints",
+            mime_type="application/json"
+        ))
+
         return ListResourcesResult(resources=resources)
 
     # =========================================================================
     # Read Resource Handler
     # =========================================================================
     async def on_read_resource(ctx, params) -> "ReadResourceResult":
-        """Serve ``resources/read`` for a dataset URI.
+        """Serve ``resources/read`` for a dataset or huggingface URI.
 
         Parameters
         ----------
         ctx : mcp.server.context.ServerRequestContext
             Per-request context (unused here).
         params : mcp.types.ReadResourceRequestParams
-            Carries the ``tuiml://dataset/{name}`` URI to read.
+            Carries the URI to read.
 
         Returns
         -------
         mcp.types.ReadResourceResult
-            One JSON text block with dataset name, info, shape, feature
-            names, and a 5-row preview; or a JSON error object for unknown
-            URIs.
+            One JSON text block with resource content.
         """
         uri = str(params.uri)
         payload = None
@@ -608,6 +628,37 @@ def create_server() -> "Server":
                 }, indent=2, default=str)
             except Exception as e:
                 payload = json.dumps({"error": str(e)})
+
+        elif uri == "tuiml://huggingface/models":
+            try:
+                from tuiml.keras_torch.huggingface import list_popular_hf_models
+                models = list_popular_hf_models()
+                payload = json.dumps({"models": models, "count": len(models)}, indent=2)
+            except Exception as e:
+                payload = json.dumps({"error": str(e)})
+
+        elif uri == "tuiml://huggingface/cache":
+            try:
+                import os
+                cache_dir = os.path.expanduser("~/.cache/huggingface/hub")
+                cached = []
+                if os.path.exists(cache_dir):
+                    for item in os.listdir(cache_dir):
+                        if item.startswith("models--"):
+                            cached.append(item.replace("models--", "").replace("--", "/"))
+                local_checkpoints = []
+                auto_dir = "/research/current_drive/automatic/models/Stable-diffusion"
+                if os.path.exists(auto_dir):
+                    for f in os.listdir(auto_dir):
+                        if f.endswith((".safetensors", ".ckpt")):
+                            local_checkpoints.append(os.path.join(auto_dir, f))
+                payload = json.dumps({
+                    "cached_hub_models": cached,
+                    "local_checkpoints": local_checkpoints,
+                }, indent=2)
+            except Exception as e:
+                payload = json.dumps({"error": str(e)})
+
         else:
             payload = json.dumps({"error": f"Unknown resource: {uri}"})
 
@@ -619,28 +670,20 @@ def create_server() -> "Server":
     # Resource Templates Handler
     # =========================================================================
     async def on_list_resource_templates(ctx, params) -> "ListResourceTemplatesResult":
-        """Serve ``resources/templates/list``.
-
-        Parameters
-        ----------
-        ctx : mcp.server.context.ServerRequestContext
-            Per-request context (unused here).
-        params : mcp.types.PaginatedRequestParams or None
-            Pagination params; a single template is sent.
-
-        Returns
-        -------
-        mcp.types.ListResourceTemplatesResult
-            A single template describing the ``tuiml://dataset/{name}``
-            URI scheme for built-in datasets.
-        """
+        """Serve ``resources/templates/list``."""
         return ListResourceTemplatesResult(resource_templates=[
             ResourceTemplate(
                 uri_template="tuiml://dataset/{name}",
                 name="TuiML Dataset",
                 description="Load a built-in TuiML dataset",
                 mime_type="application/json"
-            )
+            ),
+            ResourceTemplate(
+                uri_template="tuiml://huggingface/{category}",
+                name="TuiML Hugging Face Resource",
+                description="Query Hugging Face model catalog or local checkpoint cache (category: 'models' or 'cache')",
+                mime_type="application/json"
+            ),
         ])
 
     # 2.x registers handlers on the constructor instead of by decorator, and

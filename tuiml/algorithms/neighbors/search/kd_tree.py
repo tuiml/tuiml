@@ -5,7 +5,11 @@ from typing import Tuple, Optional, List
 import heapq
 
 from tuiml.base.neighbors import NearestNeighborSearch
-from tuiml._cpp_ext import neighbors as _cpp_nn
+
+try:
+    from tuiml._cpp_ext import neighbors as _cpp_nn
+except (ImportError, ModuleNotFoundError):
+    _cpp_nn = None
 
 class KDTree(NearestNeighborSearch):
     """KD-Tree for **nearest neighbor search** in low-dimensional spaces.
@@ -145,6 +149,13 @@ class KDTree(NearestNeighborSearch):
         self.X_ = X
         self.n_samples_, self.n_features_ = X.shape
 
+        if _cpp_nn is None:
+            from .brute_force import BruteForceSearch
+            self._fallback = BruteForceSearch().build(X)
+            self._root = self._fallback
+            self._is_built = True
+            return self
+
         self._cpp_tree = _cpp_nn.KDTree(self.leaf_size)
         self._cpp_tree.build(np.ascontiguousarray(X, dtype=np.float64))
         # The C++ backend owns the actual tree structure. Expose a non-None
@@ -172,6 +183,8 @@ class KDTree(NearestNeighborSearch):
             Indices of the k nearest neighbors in the training data.
         """
         self._check_is_built()
+        if getattr(self, "_fallback", None) is not None:
+            return self._fallback.query(x, k)
         x = np.ascontiguousarray(np.asarray(x, dtype=np.float64).reshape(1, -1))
         dists, idxs = self._cpp_tree.query(x, min(k, self.n_samples_))
         return dists[0], idxs[0]
@@ -194,6 +207,8 @@ class KDTree(NearestNeighborSearch):
             Indices of the k nearest neighbors in the training data.
         """
         self._check_is_built()
+        if getattr(self, "_fallback", None) is not None:
+            return self._fallback.query_batch(X, k)
         X = np.ascontiguousarray(np.asarray(X, dtype=np.float64))
         if X.ndim == 1:
             X = X.reshape(1, -1)

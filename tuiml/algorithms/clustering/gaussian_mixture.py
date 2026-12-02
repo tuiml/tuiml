@@ -4,7 +4,10 @@ import numpy as np
 from typing import Dict, List, Any, Optional
 
 from tuiml.base.algorithms import DensityBasedClusterer, clusterer
-from tuiml._cpp_ext import clustering as _clu_cpp
+try:
+    from tuiml._cpp_ext import clustering as _clu_cpp
+except (ImportError, ModuleNotFoundError):
+    _clu_cpp = None
 
 @clusterer(tags=["probabilistic", "gaussian-mixture"], version="1.0.0")
 class GaussianMixtureClusterer(DensityBasedClusterer):
@@ -452,6 +455,12 @@ class GaussianMixtureClusterer(DensityBasedClusterer):
             X = X.reshape(-1, 1)
 
         seed = self.random_state if self.random_state is not None else 0
+        if _clu_cpp is None:
+            raise RuntimeError(
+                "GaussianMixtureClusterer requires the compiled C++ backend (_cpp_ext). "
+                "For browser/WASM environments, use KMeansClusterer or DBSCANClusterer instead."
+            )
+
         result = _clu_cpp.em_fit(
             X,
             n_components    = self.n_components,

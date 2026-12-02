@@ -4,7 +4,10 @@ import numpy as np
 from typing import Tuple
 
 from tuiml.base.neighbors import NearestNeighborSearch
-from tuiml._cpp_ext import neighbors as _cpp_nn
+try:
+    from tuiml._cpp_ext import neighbors as _cpp_nn
+except (ImportError, ModuleNotFoundError):
+    _cpp_nn = None
 
 class BruteForceSearch(NearestNeighborSearch):
     """Linear (brute force) nearest neighbor search via **exhaustive distance computation**.
@@ -107,7 +110,7 @@ class BruteForceSearch(NearestNeighborSearch):
             X = X.reshape(-1, 1)
 
         self.X_ = X
-        self._X_cpp = np.ascontiguousarray(X, dtype=np.float64)
+        self._X_cpp = np.ascontiguousarray(X, dtype=np.float64) if _cpp_nn is not None else None
         self.n_samples_, self.n_features_ = X.shape
         self._is_built = True
 
@@ -131,9 +134,18 @@ class BruteForceSearch(NearestNeighborSearch):
             Indices of the k nearest neighbors in the training data.
         """
         self._check_is_built()
-        x = np.ascontiguousarray(np.asarray(x, dtype=np.float64).reshape(1, -1))
-        dists, idxs = _cpp_nn.brute_knn_query(self._X_cpp, x, min(k, self.n_samples_))
-        return dists[0], idxs[0]
+        if _cpp_nn is not None and self._X_cpp is not None:
+            x = np.ascontiguousarray(np.asarray(x, dtype=np.float64).reshape(1, -1))
+            dists, idxs = _cpp_nn.brute_knn_query(self._X_cpp, x, min(k, self.n_samples_))
+            return dists[0], idxs[0]
+
+        x_arr = np.asarray(x, dtype=np.float64).reshape(-1)
+        diff = self.X_ - x_arr
+        dists = np.sqrt(np.sum(diff ** 2, axis=1))
+        k_eff = min(k, self.n_samples_)
+        idxs = np.argpartition(dists, k_eff - 1)[:k_eff]
+        sorted_order = np.argsort(dists[idxs])
+        return dists[idxs[sorted_order]], idxs[sorted_order]
 
     def query_batch(self, X: np.ndarray, k: int = 1) -> Tuple[np.ndarray, np.ndarray]:
         """Find the k nearest neighbors for multiple query points.
@@ -153,10 +165,25 @@ class BruteForceSearch(NearestNeighborSearch):
             Indices of the k nearest neighbors in the training data.
         """
         self._check_is_built()
-        X = np.ascontiguousarray(np.asarray(X, dtype=np.float64))
-        if X.ndim == 1:
-            X = X.reshape(1, -1)
-        return _cpp_nn.brute_knn_query(self._X_cpp, X, min(k, self.n_samples_))
+        if _cpp_nn is not None and self._X_cpp is not None:
+            X_c = np.ascontiguousarray(np.asarray(X, dtype=np.float64))
+            if X_c.ndim == 1:
+                X_c = X_c.reshape(1, -1)
+            return _cpp_nn.brute_knn_query(self._X_cpp, X_c, min(k, self.n_samples_))
+
+        X_arr = np.asarray(X, dtype=np.float64)
+        if X_arr.ndim == 1:
+            X_arr = X_arr.reshape(1, -1)
+        k_eff = min(k, self.n_samples_)
+        from scipy.spatial.distance import cdist
+        dists = cdist(X_arr, self.X_)
+        idxs = np.argpartition(dists, k_eff - 1, axis=1)[:, :k_eff]
+        row_indices = np.arange(len(X_arr))[:, None]
+        sub_dists = dists[row_indices, idxs]
+        sort_order = np.argsort(sub_dists, axis=1)
+        sorted_idxs = np.take_along_axis(idxs, sort_order, axis=1)
+        sorted_dists = np.take_along_axis(sub_dists, sort_order, axis=1)
+        return sorted_dists, sorted_idxs
 
     def query_radius(self, x: np.ndarray, radius: float) -> Tuple[np.ndarray, np.ndarray]:
         """Find all neighbors within a specified radius.

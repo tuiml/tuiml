@@ -67,6 +67,9 @@ jobs:
         run: |
           uv sync
           uv run python ../scripts/generate_docs.py
+          uv run python ../scripts/build_wasm_wheel.py
+          mkdir -p wasm
+          cp ../dist/tuiml-*-py3-none-any.whl wasm/
           uv run python build.py
 
       - name: Upload Pages artifact

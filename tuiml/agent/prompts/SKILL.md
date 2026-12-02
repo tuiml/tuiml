@@ -1164,13 +1164,14 @@ OpenClaw uses the key `mcp.servers`, Zed uses `context_servers`, Codex CLI uses 
 
 ### MCP Tools
 
-30 tools total. All follow `tuiml_<verb>_<noun>` naming.
+49 tools total. All follow `tuiml_<verb>_<noun>` or `tuiml_neural_*` / `tuiml_hf_*` naming.
 
 **Core workflow**
 
 | Tool | Purpose |
 |------|---------|
 | `tuiml_train` | Train any model with preprocessing and CV |
+| `tuiml_partial_fit` | Incremental learning on existing model_id |
 | `tuiml_predict` | Predict using model_id or model path |
 | `tuiml_evaluate` | Evaluate trained model with metrics |
 | `tuiml_benchmark` | Compare multiple algorithms across datasets (Python twin: `tuiml.Benchmark`) |
@@ -1189,12 +1190,40 @@ OpenClaw uses the key `mcp.servers`, Zed uses `context_servers`, Codex CLI uses 
 | `tuiml_select_features` | Feature selection as a standalone step |
 | `tuiml_plot` | Standard plots (confusion matrix, ROC, PCA, feature importance, …) |
 
+**Neural Architectures & Keras-Torch**
+
+| Tool | Purpose |
+|------|---------|
+| `tuiml_neural_list_layers` | List supported Keras 3 layers and signatures |
+| `tuiml_neural_validate_sequence` | Dry-run shape inference and sequence validation |
+| `tuiml_neural_list_models` | List built-in architectures (LeNet, MLP, ResNet-18) |
+| `tuiml_neural_list_hf_models` | List curated Hugging Face models by modality/task |
+| `tuiml_neural_hardware_status` | Query GPU VRAM, CUDA device, and memory headroom |
+| `tuiml_neural_train_async` | Launch non-blocking GPU training with status polling |
+| `tuiml_neural_job_status` | Check background training job status and loss metrics |
+| `tuiml_neural_explain` | Grad-CAM attribution heatmaps for image classifiers |
+
+**Hugging Face & Multimodal Generative**
+
+| Tool | Purpose |
+|------|---------|
+| `tuiml_hf_generate_image` | Generate images from text prompts using Stable Diffusion (SD 1.5); returns file path and inline visual preview |
+| `tuiml_hf_vlm_analyze` | Analyze images and generate natural captions using Vision-Language Model (BLIP) |
+| `tuiml_hf_vqa` | Answer natural language questions about images using Visual Question Answering (ViLT) |
+| `tuiml_hf_text_generate` | Open-ended text generation using Causal LM (GPT-2) |
+| `tuiml_hf_embed_text` | Generate dense semantic embeddings from texts using Hugging Face transformers |
+| `tuiml_hf_embed_image` | Generate dense semantic embeddings from images using Vision Transformers (ViT) |
+| `tuiml_hf_zero_shot_classify` | Classify text into arbitrary candidate labels without training using Hugging Face NLI |
+| `tuiml_hf_transcribe_audio` | Transcribe speech audio files (.wav, .mp3, .ogg) to text using OpenAI Whisper |
+| `tuiml_hf_clip_match` | Score cross-modal semantic similarity and zero-shot ranking using OpenAI CLIP |
+
 **Discovery**
 
 | Tool | Purpose |
 |------|---------|
 | `tuiml_list` | List components by category (`algorithm`, `dataset`, `preprocessing`, `feature`, `splitting`, `custom`, `all`) |
 | `tuiml_describe` | Get parameter schema for any component |
+| `tuiml_docs` | Query framework documentation |
 
 > `tuiml_list(search="forest")` filters by keyword.
 > `tuiml_list(category="custom")` lists user-authored algorithms with versions and best scores.
@@ -1338,6 +1367,125 @@ Export session as notebook:
 }
 ```
 
+Hugging Face Image Generation (Stable Diffusion):
+
+```json
+{
+    "tool": "tuiml_hf_generate_image",
+    "arguments": {
+        "prompt": "a cinematic photo of a robot reading a machine learning book in a cozy library, 8k",
+        "num_inference_steps": 25,
+        "guidance_scale": 7.5,
+        "width": 512,
+        "height": 512
+    }
+}
+```
+
+Hugging Face Vision-Language Analysis (BLIP):
+
+```json
+{
+    "tool": "tuiml_hf_vlm_analyze",
+    "arguments": {
+        "image_path": "photo.png",
+        "prompt": "a photography of"
+    }
+}
+```
+
+Hugging Face Visual Question Answering (ViLT):
+
+```json
+{
+    "tool": "tuiml_hf_vqa",
+    "arguments": {
+        "image_path": "photo.png",
+        "question": "What object is on the table?"
+    }
+}
+```
+
+Hugging Face Text Embeddings:
+
+```json
+{
+    "tool": "tuiml_hf_embed_text",
+    "arguments": {
+        "texts": ["Financial market analysis", "Renewable energy technologies"],
+        "model": "sentence-transformers/all-MiniLM-L6-v2"
+    }
+}
+```
+
+Hugging Face Image Embeddings:
+
+```json
+{
+    "tool": "tuiml_hf_embed_image",
+    "arguments": {
+        "image_paths": ["solar_panel_1.png", "solar_panel_2.png"],
+        "model": "google/vit-base-patch16-224"
+    }
+}
+```
+
+Hugging Face Zero-Shot Classification:
+
+```json
+{
+    "tool": "tuiml_hf_zero_shot_classify",
+    "arguments": {
+        "texts": ["Central bank lowers borrowing costs after inflation falls."],
+        "candidate_labels": ["finance", "sports", "technology", "politics"]
+    }
+}
+```
+
+Hugging Face Speech-to-Text Transcription:
+
+```json
+{
+    "tool": "tuiml_hf_transcribe_audio",
+    "arguments": {
+        "audio_path": "meeting_recording.wav",
+        "model": "openai/whisper-tiny"
+    }
+}
+```
+
+Hugging Face Cross-Modal Image-Text Matching (CLIP):
+
+```json
+{
+    "tool": "tuiml_hf_clip_match",
+    "arguments": {
+        "image_path": "field_inspection.png",
+        "queries": ["clean solar panel", "cracked surface", "dirt accumulation"]
+    }
+}
+```
+
+Hugging Face PEFT / LoRA Fine-Tuning:
+
+```python
+from transformers import AutoModelForCausalLM, AutoTokenizer
+from peft import LoraConfig, TaskType, get_peft_model, PeftModel
+from tuiml.datasets import load_hf_dataset
+
+# Base model + LoRA config (<0.5% trainable parameters)
+base_model = AutoModelForCausalLM.from_pretrained("distilgpt2")
+lora_config = LoraConfig(
+    task_type=TaskType.CAUSAL_LM,
+    r=8, lora_alpha=16, lora_dropout=0.05,
+    target_modules=["c_attn", "c_proj"], fan_in_fan_out=True
+)
+peft_model = get_peft_model(base_model, lora_config)
+# Save & reload lightweight adapter (<2 MB)
+peft_model.save_pretrained("./lora_adapter")
+adapted_model = PeftModel.from_pretrained(base_model, "./lora_adapter")
+```
+
 ### Programmatic Tool Execution
 
 ```python
@@ -1352,8 +1500,11 @@ ai_agent = agent()
 
 ### MCP Resources
 
-Datasets are available as MCP resources:
-- URI: `tuiml://dataset/{name}` (e.g., `tuiml://dataset/iris`)
+Resources expose datasets and model metadata to AI clients:
+- Built-in datasets: `tuiml://dataset/{name}` (e.g., `tuiml://dataset/iris`)
+- Hugging Face catalog: `tuiml://huggingface/models` (recommended models by task/modality)
+- Hugging Face cache: `tuiml://huggingface/cache` (locally cached hub models & SD checkpoints)
+- Resource template: `tuiml://huggingface/{category}` (category: `models` or `cache`)
 
 ### Error Handling
 

@@ -291,9 +291,12 @@ class ABODDetector(Classifier):
             Negated angle-based outlier factor over exactly ``n_neighbors``
             distinct neighbours.
         """
-        from tuiml._cpp_ext import distance as _cpp_distance
-
-        distances = np.asarray(_cpp_distance.euclidean(X, self.X_train_))
+        try:
+            from tuiml._cpp_ext import distance as _cpp_distance
+            distances = np.asarray(_cpp_distance.euclidean(X, self.X_train_))
+        except (ImportError, ModuleNotFoundError):
+            from scipy.spatial.distance import cdist
+            distances = np.asarray(cdist(X, self.X_train_))
         # One spare candidate, so a query that is itself a training point can
         # drop its own zero-distance match and still form k real neighbours.
         k = min(self.n_neighbors + 1, distances.shape[1])

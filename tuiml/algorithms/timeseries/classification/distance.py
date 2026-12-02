@@ -6,8 +6,14 @@ from typing import Optional, Tuple
 
 import numpy as np
 
-from tuiml._cpp_ext import timeseries as _cpp_ts
-from tuiml.algorithms.timeseries.classification._base import as_panel
+try:
+    from tuiml._cpp_ext import timeseries as _cpp_ts
+except (ImportError, ModuleNotFoundError):
+    _cpp_ts = None
+from tuiml.algorithms.timeseries.classification._base import (
+    _require_cpp_timeseries,
+    as_panel,
+)
 
 __all__ = ["dtw_distance", "dtw_pairwise", "lb_keogh", "lb_keogh_envelope"]
 
@@ -73,6 +79,7 @@ def dtw_distance(
     >>> bool(dtw_distance(a, shifted) < np.linalg.norm(a - shifted))
     True
     """
+    _require_cpp_timeseries("dtw_distance")
     a = np.ascontiguousarray(a, dtype=np.float64).ravel()
     b = np.ascontiguousarray(b, dtype=np.float64).ravel()
     return float(
@@ -122,6 +129,7 @@ def dtw_pairwise(
     >>> bool(np.allclose(np.diag(distances), 0.0))
     True
     """
+    _require_cpp_timeseries("dtw_pairwise")
     panel_a = as_panel(A)
     panel_b = panel_a if B is None else as_panel(B)
     steps = _resolve_window(window, panel_a.shape[2])
@@ -155,6 +163,7 @@ def lb_keogh_envelope(
     >>> bool(np.all(lower <= upper))
     True
     """
+    _require_cpp_timeseries("lb_keogh_envelope")
     series = np.ascontiguousarray(series, dtype=np.float64).ravel()
     lower, upper = _cpp_ts.lb_keogh_envelope(series, int(window))
     return np.asarray(lower), np.asarray(upper)
@@ -199,6 +208,7 @@ def lb_keogh(
     >>> bool(lb_keogh(a, b, 5) <= dtw_distance(a, b, 5))
     True
     """
+    _require_cpp_timeseries("lb_keogh")
     query = np.ascontiguousarray(query, dtype=np.float64).ravel()
     reference = np.ascontiguousarray(reference, dtype=np.float64).ravel()
     lower, upper = _cpp_ts.lb_keogh_envelope(reference, int(window))

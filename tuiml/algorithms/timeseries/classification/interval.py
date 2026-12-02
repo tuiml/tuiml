@@ -6,7 +6,10 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from tuiml._cpp_ext import timeseries as _cpp_ts
+try:
+    from tuiml._cpp_ext import timeseries as _cpp_ts
+except (ImportError, ModuleNotFoundError):
+    _cpp_ts = None
 from tuiml.algorithms.timeseries.classification._base import TimeSeriesClassifier
 from tuiml.base.algorithms import classifier
 

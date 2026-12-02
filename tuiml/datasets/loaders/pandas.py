@@ -107,7 +107,7 @@ def load_pandas(
         target_series = df[target_col_name]
         target_names = None
 
-        if target_series.dtype == 'object' or pd.api.types.is_categorical_dtype(target_series):
+        if target_series.dtype == 'object' or isinstance(target_series.dtype, pd.CategoricalDtype):
             # Encode categorical target
             categories = target_series.astype('category')
             target_names = list(categories.cat.categories)

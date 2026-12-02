@@ -191,8 +191,11 @@ def test_isotonic_is_monotone_and_bounded():
 
 
 def test_isotonic_matches_pava_reference():
-    """The C++ PAVA kernel reproduces the textbook isotonic fit."""
-    from tuiml._cpp_ext import stats
+    """The PAVA kernel reproduces the textbook isotonic fit."""
+    try:
+        from tuiml._cpp_ext import stats
+    except ImportError:
+        from tuiml._cpp import _py_stats as stats
 
     y = np.array([1.0, 3.0, 2.0, 4.0])
     w = np.ones(4)

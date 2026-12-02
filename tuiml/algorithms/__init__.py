@@ -138,6 +138,7 @@ from tuiml.algorithms.neural import (
     MultilayerPerceptronClassifier,
     MultilayerPerceptronRegressor,
     PerceptronClassifier,
+    HFZeroShotClassifier,
 )
 
 # Rule-based algorithms
@@ -301,6 +302,7 @@ __all__ = [
     "MultilayerPerceptronClassifier",
     "MultilayerPerceptronRegressor",
     "PerceptronClassifier",
+    "HFZeroShotClassifier",
     # Rules
     "ZeroRuleClassifier",
     # Ensemble (meta-learners)

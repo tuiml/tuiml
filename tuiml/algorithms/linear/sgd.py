@@ -4,7 +4,10 @@ import numpy as np
 from typing import Dict, List, Any, Optional
 
 from tuiml.base.algorithms import Classifier, classifier, Regressor, regressor
-from tuiml._cpp_ext import linear as _sgd_cpp
+try:
+    from tuiml._cpp_ext import linear as _sgd_cpp
+except (ImportError, ModuleNotFoundError):
+    _sgd_cpp = None
 
 # ── Loss / penalty name → int maps (must match sgd.h enums) ───────────
 _CLASSIFIER_LOSS = {"hinge": 0, "log": 1, "modified_huber": 2}
@@ -260,6 +263,12 @@ class SGDClassifier(Classifier):
         n_out = 1 if self._n_classes == 2 else self._n_classes
         n_features = X.shape[1]
 
+        if _sgd_cpp is None:
+            raise RuntimeError(
+                "SGDClassifier requires the compiled C++ backend (_cpp_ext). "
+                "For browser/WASM environments, use LogisticRegression instead."
+            )
+
         result = _sgd_cpp.sgd_fit_classifier(
             X, y_idx,
             n_classes    = self._n_classes,
@@ -396,6 +405,12 @@ class SGDClassifier(Classifier):
 
         w_init = self.weights_.ravel().astype(np.float64)
         b_init = np.atleast_1d(self.bias_).astype(np.float64)
+
+        if _sgd_cpp is None:
+            raise RuntimeError(
+                "SGDClassifier requires the compiled C++ backend (_cpp_ext). "
+                "For browser/WASM environments, use LogisticRegression instead."
+            )
 
         result = _sgd_cpp.sgd_fit_classifier(
             X, y_idx,
@@ -680,6 +695,12 @@ class SGDRegressor(Regressor):
         if X.ndim == 1:
             X = X.reshape(-1, 1)
 
+        if _sgd_cpp is None:
+            raise RuntimeError(
+                "SGDRegressor requires the compiled C++ backend (_cpp_ext). "
+                "For browser/WASM environments, use LinearRegression instead."
+            )
+
         result = _sgd_cpp.sgd_fit_regressor(
             X, y,
             loss_type    = _REGRESSOR_LOSS[self.loss],
@@ -746,6 +767,12 @@ class SGDRegressor(Regressor):
         y = np.ascontiguousarray(y, dtype=np.float64)
         if X.ndim == 1:
             X = X.reshape(-1, 1)
+
+        if _sgd_cpp is None:
+            raise RuntimeError(
+                "SGDRegressor requires the compiled C++ backend (_cpp_ext). "
+                "For browser/WASM environments, use LinearRegression instead."
+            )
 
         result = _sgd_cpp.sgd_fit_regressor(
             X, y,

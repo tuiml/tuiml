@@ -47,6 +47,9 @@ from .cleaners import (
     TextNormalizer,
 )
 
+# Embeddings
+from .embeddings import HFTextEmbedder
+
 __all__ = [
     # Tokenizers
     "BaseTokenizer",
@@ -66,4 +69,6 @@ __all__ = [
     "StopWordRemover",
     "Stemmer",
     "TextNormalizer",
+    # Embeddings
+    "HFTextEmbedder",
 ]

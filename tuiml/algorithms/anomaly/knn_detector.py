@@ -353,14 +353,18 @@ class KNNDetector(Classifier):
         distances : np.ndarray of shape (n_a, n_b)
             Pairwise distances.
         """
-        from tuiml._cpp_ext import distance as _cpp_distance
-
-        kernel = {
-            "euclidean": _cpp_distance.euclidean,
-            "manhattan": _cpp_distance.manhattan,
-            "cosine": _cpp_distance.cosine,
-        }[self.metric]
-        return np.asarray(kernel(A, B))
+        try:
+            from tuiml._cpp_ext import distance as _cpp_distance
+            kernel = {
+                "euclidean": _cpp_distance.euclidean,
+                "manhattan": _cpp_distance.manhattan,
+                "cosine": _cpp_distance.cosine,
+            }[self.metric]
+            return np.asarray(kernel(A, B))
+        except (ImportError, ModuleNotFoundError):
+            from scipy.spatial.distance import cdist
+            scipy_metric = "cityblock" if self.metric == "manhattan" else self.metric
+            return np.asarray(cdist(A, B, metric=scipy_metric))
 
     def __repr__(self) -> str:
         """Return a readable representation of the detector."""

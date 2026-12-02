@@ -3,7 +3,6 @@
 import numpy as np
 import pytest
 
-from tuiml._cpp_ext import timeseries as cpp_ts
 from tuiml.algorithms.timeseries.classification import (
     DTWNeighborsClassifier,
     as_panel,
@@ -12,6 +11,8 @@ from tuiml.algorithms.timeseries.classification import (
     lb_keogh,
     lb_keogh_envelope,
 )
+
+cpp_ts = pytest.importorskip("tuiml._cpp_ext").timeseries
 
 
 # --------------------------------------------------------------------------
@@ -338,7 +339,6 @@ def test_distance_weighting_handles_an_exact_match(warped_shapes):
 
 def test_multivariate_panels_are_supported():
     """Two synchronised channels classify with dependent DTW."""
-    rng = np.random.default_rng(0)
     t = np.linspace(0, 4 * np.pi, 60)
 
     def build(n, cls, seed):

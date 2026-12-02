@@ -6,7 +6,10 @@ from typing import Any, List, Optional
 
 import numpy as np
 
-from tuiml._cpp_ext import shapley as _cpp_shapley
+try:
+    from tuiml._cpp_ext import shapley as _cpp_shapley
+except (ImportError, ModuleNotFoundError):
+    _cpp_shapley = None
 from tuiml.explain._base import Explanation
 
 
@@ -226,6 +229,12 @@ class TreeExplainer:
             raise ValueError(
                 f"X has {X.shape[1]} features but the background had "
                 f"{self.n_features_}"
+            )
+
+        if _cpp_shapley is None:
+            raise RuntimeError(
+                "TreeExplainer requires the compiled C++ backend (_cpp_ext). "
+                "Reinstall tuiml with a C++17 compiler available."
             )
 
         total = None

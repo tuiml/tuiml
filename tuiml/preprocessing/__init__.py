@@ -121,6 +121,12 @@ from tuiml.preprocessing.text import (
     TextCleaner,
     StopWordRemover,
     Stemmer,
+    HFTextEmbedder,
+)
+
+# Vision preprocessing
+from tuiml.preprocessing.vision import (
+    HFImageEmbedder,
 )
 
 # Time series preprocessing
@@ -187,6 +193,9 @@ __all__ = [
     "TextCleaner",
     "StopWordRemover",
     "Stemmer",
+    "HFTextEmbedder",
+    # Vision Preprocessing
+    "HFImageEmbedder",
     # Time Series
     "LagTransformer",
     "DifferenceTransformer",
