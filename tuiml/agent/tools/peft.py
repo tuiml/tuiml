@@ -13,22 +13,13 @@ from typing import Any, Dict, Optional
 
 from ._spec import ToolSpec
 
-_LOCAL_SD_CHECKPOINTS = [
-    os.path.expanduser("~/.cache/huggingface/hub/models--runwayml--stable-diffusion-v1-5"),
-    os.path.expanduser("~/.cache/huggingface/hub/models--stable-diffusion-v1-5--stable-diffusion-v1-5"),
-]
-
-
 def _resolve_sd_model(requested_model: Optional[str]) -> str:
-    """Find a locally cached SD 1.5 checkpoint or return hub ID."""
+    """Return requested model, local SD 1.5 checkpoint override, or Hub ID."""
     if requested_model:
         return requested_model
     env_ckpt = os.environ.get("TUIML_SD_CHECKPOINT")
     if env_ckpt and os.path.exists(env_ckpt):
         return env_ckpt
-    for path in _LOCAL_SD_CHECKPOINTS:
-        if os.path.exists(path):
-            return path
     return "stable-diffusion-v1-5/stable-diffusion-v1-5"
 
 
@@ -304,6 +295,7 @@ def execute_peft_train(**kwargs) -> Dict[str, Any]:
                 base_model,
                 torch_dtype=torch.float16 if device == "cuda" else torch.float32,
                 trust_remote_code=True,
+                use_kernels=False,
             )
             if device == "cuda":
                 model = model.to(device)

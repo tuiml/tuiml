@@ -15,20 +15,12 @@ from PIL import Image
 
 from ._spec import ToolSpec
 
-_LOCAL_SD_CHECKPOINTS = [
-    os.path.expanduser("~/.cache/huggingface/hub/models--runwayml--stable-diffusion-v1-5"),
-]
-
-
 def _get_default_sd_checkpoint() -> str:
-    """Find a locally available SD 1.5 checkpoint or return hub ID."""
+    """Return optional local SD 1.5 checkpoint override or Hub ID."""
     env_ckpt = os.environ.get("TUIML_SD_CHECKPOINT")
     if env_ckpt and os.path.exists(env_ckpt):
         return env_ckpt
-    for path in _LOCAL_SD_CHECKPOINTS:
-        if os.path.exists(path):
-            return path
-    return "runwayml/stable-diffusion-v1-5"
+    return "stable-diffusion-v1-5/stable-diffusion-v1-5"
 
 
 # -----------------------------------------------------------------------------
