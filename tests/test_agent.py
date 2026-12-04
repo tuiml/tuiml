@@ -44,6 +44,13 @@ NOT_EXECUTED = {
     "tuiml_hf_transcribe_audio": "requires whisper extra; tested in test_mcp_huggingface.py",
     "tuiml_hf_clip_match": "requires clip extra; tested in test_mcp_huggingface.py",
     "tuiml_peft_train": "requires peft/diffusers extras and GPU memory; tested in test_mcp_peft.py",
+    "tuiml_wsp_inspect": "requires torch/safetensors extras; tested in tests/wsp/",
+    "tuiml_wsp_trace": "requires torch extras; tested in tests/wsp/",
+    "tuiml_wsp_ablate": "requires torch extras; tested in tests/wsp/",
+    "tuiml_wsp_validate_edit": "requires torch extras; tested in tests/wsp/",
+    "tuiml_wsp_apply_edit": "requires torch/safetensors extras; tested in tests/wsp/",
+    "tuiml_wsp_revert_edit": "requires torch/safetensors extras; tested in tests/wsp/",
+    "tuiml_wsp_evaluate_edit": "requires torch extras; tested in tests/wsp/",
 }
 
 

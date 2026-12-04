@@ -6,7 +6,6 @@ Provides tools for AI agents to fine-tune low-rank adapters on-the-fly:
 """
 
 import gc
-import json
 import os
 import time
 from typing import Any, Dict, Optional
@@ -95,8 +94,10 @@ def execute_peft_train(**kwargs) -> Dict[str, Any]:
         from peft import LoraConfig, get_peft_model_state_dict
         from safetensors.torch import save_file
 
+        from tuiml.wsp.delta_store import get_default_adapters_dir, save_peft_lora_safetensors
+
         device = "cuda" if torch.cuda.is_available() else "cpu"
-        out_dir = kwargs.get("output_dir") or os.path.expanduser("~/.tuiml/adapters")
+        out_dir = kwargs.get("output_dir") or get_default_adapters_dir()
         os.makedirs(out_dir, exist_ok=True)
         adapter_name = kwargs.get("adapter_name") or f"{task_type}_lora_{int(time.time())}"
         adapter_path = os.path.join(out_dir, f"{adapter_name}.safetensors")
@@ -242,12 +243,13 @@ def execute_peft_train(**kwargs) -> Dict[str, Any]:
 
             # Save adapter weights with LoRA configuration metadata
             lora_state_dict = get_peft_model_state_dict(pipe.unet)
-            lora_metadata = {
-                "lora_rank": str(lora_rank),
-                "lora_alpha": str(lora_alpha),
-                "target_modules": json.dumps(list(target_modules)),
-            }
-            save_file(lora_state_dict, adapter_path, metadata=lora_metadata)
+            save_peft_lora_safetensors(
+                lora_state_dict,
+                adapter_path,
+                lora_rank=lora_rank,
+                lora_alpha=lora_alpha,
+                target_modules=list(target_modules),
+            )
             adapter_size = os.path.getsize(adapter_path)
 
             peak_vram = round(torch.cuda.max_memory_allocated() / (1024 ** 2), 1) if device == "cuda" else 0.0

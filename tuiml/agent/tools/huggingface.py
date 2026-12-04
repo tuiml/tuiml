@@ -70,56 +70,14 @@ def execute_hf_generate_image(**kwargs) -> Dict[str, Any]:
         lora_path = kwargs.get("lora_path")
         lora_scale = float(kwargs.get("lora_scale", 1.0))
         if lora_path and os.path.exists(lora_path):
-            import json
-            from peft import LoraConfig, set_peft_model_state_dict
-            from safetensors import safe_open
-            from safetensors.torch import load_file
+            from tuiml.wsp.delta_store import attach_peft_adapter
 
-            inferred_rank = None
-            inferred_alpha = None
-            inferred_targets = None
-
-            with safe_open(lora_path, framework="pt") as sf:
-                meta = sf.metadata() or {}
-                if "lora_rank" in meta:
-                    inferred_rank = int(meta["lora_rank"])
-                if "lora_alpha" in meta:
-                    inferred_alpha = float(meta["lora_alpha"])
-                if "target_modules" in meta:
-                    try:
-                        inferred_targets = json.loads(meta["target_modules"])
-                    except Exception:
-                        inferred_targets = None
-
-            adapter_weights = load_file(lora_path)
-            if inferred_rank is None:
-                for k, tensor in adapter_weights.items():
-                    if k.endswith("lora_A.weight") and tensor.ndim >= 2:
-                        inferred_rank = int(tensor.shape[0])
-                        break
-
-            rank = inferred_rank or 8
-            base_alpha = inferred_alpha if inferred_alpha is not None else float(rank)
-            targets = inferred_targets or ["to_k", "to_q", "to_v", "to_out.0"]
-
-            if lora_scale == 0.0:
-                effective_alpha = base_alpha
-            else:
-                effective_alpha = base_alpha * lora_scale
-
-            lora_config = LoraConfig(
-                r=rank,
-                lora_alpha=effective_alpha,
-                init_lora_weights="gaussian",
-                target_modules=targets,
+            pipe.unet = attach_peft_adapter(
+                pipe.unet,
+                lora_path,
+                lora_scale=lora_scale,
+                default_targets=["to_k", "to_q", "to_v", "to_out.0"],
             )
-            pipe.unet.add_adapter(lora_config)
-            set_peft_model_state_dict(pipe.unet, adapter_weights)
-            pipe.unet.eval()
-            if lora_scale == 0.0:
-                pipe.unet.disable_adapters()
-            else:
-                pipe.unet.enable_adapters()
 
         generator = None
         if seed is not None:

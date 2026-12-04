@@ -50,6 +50,7 @@ from .notebook import export as _export
 from . import neural as _neural
 from . import huggingface as _huggingface
 from . import peft as _peft
+from . import wsp as _wsp
 from .system import info as _info, self_update as _self_update, restart as _restart, serving as _serving
 from .workflow import (
     benchmark as _benchmark,
@@ -116,6 +117,13 @@ SPECS: List[ToolSpec] = [
     _huggingface.TRANSCRIBE_AUDIO_SPEC,
     _huggingface.CLIP_MATCH_SPEC,
     _peft.PEFT_TRAIN_SPEC,
+    _wsp.WSP_INSPECT_SPEC,
+    _wsp.WSP_TRACE_SPEC,
+    _wsp.WSP_ABLATE_SPEC,
+    _wsp.WSP_VALIDATE_EDIT_SPEC,
+    _wsp.WSP_APPLY_EDIT_SPEC,
+    _wsp.WSP_REVERT_EDIT_SPEC,
+    _wsp.WSP_EVALUATE_EDIT_SPEC,
 ]
 
 _BY_NAME: Dict[str, ToolSpec] = {}
