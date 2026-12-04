@@ -166,7 +166,10 @@ def execute_wsp_trace(**kwargs) -> Dict[str, Any]:
     try:
         from tuiml.wsp.adapters.torch_adapter import resolve_adapter
         from tuiml.wsp.attribution import (
+            _is_attention_proj,
+            _resolve_modules,
             attribute_upstream_writers,
+            compute_contrast_svd_direction,
             contrast_activations,
             score_downstream_collapse,
             trace_activations,
@@ -202,41 +205,91 @@ def execute_wsp_trace(**kwargs) -> Dict[str, Any]:
             neg_list = [neg_ds.X[i : i + 1] for i in range(len(neg_ds.X))]
             layers = kwargs.get("layers")
             tail_tokens = int(kwargs.get("tail_tokens", 16))
+            contrast_svd = bool(kwargs.get("contrast_svd", False))
+            include_attention = bool(kwargs.get("include_attention", True))
+            head_dim = kwargs.get("head_dim")
+            monitor_layer = kwargs.get("monitor_layer")
+
+            if layers is None and not include_attention:
+                modules = _resolve_modules(adapter)
+                layers = [
+                    name
+                    for name, mod in modules.items()
+                    if type(mod).__name__ in ("Linear", "Dense", "Conv2d", "Conv1D")
+                    and not _is_attention_proj(name)
+                ]
+
+            if mode == "collapse_control":
+                edit_spec = kwargs.get("edit_spec")
+                if not edit_spec or not monitor_layer:
+                    return {
+                        "status": "error",
+                        "error": "'edit_spec' and 'monitor_layer' are required for mode='collapse_control'.",
+                    }
+                if contrast_svd:
+                    u_ref = compute_contrast_svd_direction(
+                        adapter,
+                        pos_list,
+                        neg_list,
+                        monitor_layer=monitor_layer,
+                        tail_tokens=tail_tokens,
+                    )
+                else:
+                    contrast = contrast_activations(
+                        adapter,
+                        pos_list,
+                        neg_list,
+                        layers=layers,
+                        tail_tokens=tail_tokens,
+                    )
+                    ranked = attribute_upstream_writers(
+                        adapter,
+                        contrast,
+                        top_k_cols=int(kwargs.get("top_k", 64)),
+                        head_dim=int(head_dim) if head_dim is not None else None,
+                    )
+                    if not ranked:
+                        return {
+                            "status": "error",
+                            "error": "No compatible 2D writer layers found to derive reference contrast direction.",
+                        }
+                    u_ref = ranked[0]["u_ref"]
+                res = score_downstream_collapse(
+                    adapter,
+                    edit_spec=edit_spec,
+                    pos_inputs=pos_list,
+                    neg_inputs=neg_list,
+                    monitor_layer=monitor_layer,
+                    u_ref=u_ref,
+                    tail_tokens=tail_tokens,
+                )
+                return {"status": "success", "collapse_control": res}
+
             contrast = contrast_activations(
                 adapter, pos_list, neg_list, layers=layers, tail_tokens=tail_tokens
             )
+            svd_u_ref: Any = None
+            if contrast_svd and contrast:
+                svd_layer = monitor_layer or list(contrast.keys())[-1]
+                svd_u_ref = compute_contrast_svd_direction(
+                    adapter,
+                    pos_list,
+                    neg_list,
+                    monitor_layer=svd_layer,
+                    tail_tokens=tail_tokens,
+                )
             ranked = attribute_upstream_writers(
-                adapter, contrast, top_k_cols=int(kwargs.get("top_k", 64))
-            )
-
-            if mode == "contrast":
-                serializable = [
-                    {k: v for k, v in entry.items() if k != "u_ref"} for entry in ranked
-                ]
-                return {"status": "success", "writers": serializable}
-
-            edit_spec = kwargs.get("edit_spec")
-            monitor_layer = kwargs.get("monitor_layer")
-            if not edit_spec or not monitor_layer:
-                return {
-                    "status": "error",
-                    "error": "'edit_spec' and 'monitor_layer' are required for mode='collapse_control'.",
-                }
-            if not ranked:
-                return {
-                    "status": "error",
-                    "error": "No compatible 2D writer layers found to derive reference contrast direction.",
-                }
-            res = score_downstream_collapse(
                 adapter,
-                edit_spec=edit_spec,
-                pos_inputs=pos_list,
-                neg_inputs=neg_list,
-                monitor_layer=monitor_layer,
-                u_ref=ranked[0]["u_ref"],
-                tail_tokens=tail_tokens,
+                contrast,
+                top_k_cols=int(kwargs.get("top_k", 64)),
+                u_ref=svd_u_ref,
+                head_dim=int(head_dim) if head_dim is not None else None,
             )
-            return {"status": "success", "collapse_control": res}
+
+            serializable = [
+                {k: v for k, v in entry.items() if k != "u_ref"} for entry in ranked
+            ]
+            return {"status": "success", "writers": serializable}
 
         return {
             "status": "error",
@@ -276,6 +329,20 @@ WSP_TRACE_SPEC = ToolSpec(
             },
             "top_k": {"type": "integer", "default": 10},
             "tail_tokens": {"type": "integer", "default": 16},
+            "contrast_svd": {
+                "type": "boolean",
+                "default": False,
+                "description": "Use principal SVD direction of sample differences at monitor_layer as reference u_ref instead of summing late layer deltas.",
+            },
+            "include_attention": {
+                "type": "boolean",
+                "default": True,
+                "description": "Include attention output projections (with per-head top_heads attribution) when layers is omitted in contrast mode.",
+            },
+            "head_dim": {
+                "type": "integer",
+                "description": "Optional attention head dimension override for per-head writer attribution.",
+            },
             "edit_spec": {
                 "type": "object",
                 "description": "Candidate EditSpec for mode='collapse_control'.",

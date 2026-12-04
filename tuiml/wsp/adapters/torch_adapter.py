@@ -285,11 +285,29 @@ def resolve_adapter(target: Any) -> WeightAdapter:
                 )
             return TorchWeightAdapter(loaded)
         if target.hf_model_id:
+            import logging
             from transformers import AutoModelForCausalLM
 
-            hf_model: Any = AutoModelForCausalLM.from_pretrained(
-                target.hf_model_id, use_kernels=False, trust_remote_code=True
-            )
+            use_kernels = _has_triton()
+            try:
+                hf_model: Any = AutoModelForCausalLM.from_pretrained(
+                    target.hf_model_id,
+                    use_kernels=use_kernels,
+                    trust_remote_code=True,
+                )
+            except Exception as exc:
+                if not use_kernels:
+                    raise
+                logging.getLogger(__name__).warning(
+                    "Loading %s with use_kernels=True failed (%s); falling back to use_kernels=False",
+                    target.hf_model_id,
+                    exc,
+                )
+                hf_model = AutoModelForCausalLM.from_pretrained(
+                    target.hf_model_id,
+                    use_kernels=False,
+                    trust_remote_code=True,
+                )
             if target.device:
                 hf_model = hf_model.to(target.device)
             if target.adapter_path:
@@ -302,3 +320,13 @@ def resolve_adapter(target: Any) -> WeightAdapter:
         )
 
     return TorchWeightAdapter(target)
+
+
+def _has_triton() -> bool:
+    """Return True if Triton is importable for HuggingFace custom kernels."""
+    try:
+        import triton  # noqa: F401
+
+        return True
+    except ImportError:
+        return False

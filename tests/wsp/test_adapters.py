@@ -11,7 +11,12 @@ from safetensors.torch import save_file
 
 from tuiml.keras_torch.neural import SequentialClassifier
 from tuiml.wsp.adapters.safetensors_io import SafetensorsAdapter
-from tuiml.wsp.adapters.torch_adapter import TorchWeightAdapter
+from tuiml.wsp.adapters.torch_adapter import (
+    TorchWeightAdapter,
+    _has_triton,
+    resolve_adapter,
+)
+from tuiml.wsp.schemas import TargetRef
 
 
 def _build_equivalent_mlps(seed: int = 42):
@@ -124,3 +129,50 @@ def test_safetensors_lazy_slice(tmp_path):
 
     with pytest.raises(NotImplementedError):
         adapter.write_tensor("layer1.bias", np.ones(20, dtype=np.float32))
+
+
+def test_resolve_adapter_triton_kernel_autodetect_and_fallback(monkeypatch):
+    import transformers
+    import tuiml.wsp.adapters.torch_adapter as torch_adapter_mod
+
+    assert isinstance(_has_triton(), bool)
+
+    calls: list[dict[str, object]] = []
+    dummy_model = torch.nn.Linear(4, 2)
+
+    def _fake_ok(model_id: str, **kwargs):
+        calls.append({"model_id": model_id, **kwargs})
+        return dummy_model
+
+    monkeypatch.setattr(torch_adapter_mod, "_has_triton", lambda: True)
+    monkeypatch.setattr(
+        transformers.AutoModelForCausalLM, "from_pretrained", staticmethod(_fake_ok)
+    )
+    adapter = resolve_adapter(TargetRef(hf_model_id="dummy/model"))
+    assert isinstance(adapter, TorchWeightAdapter)
+    assert calls[-1]["use_kernels"] is True
+
+    calls.clear()
+
+    def _fake_fallback(model_id: str, **kwargs):
+        calls.append({"model_id": model_id, **kwargs})
+        if kwargs.get("use_kernels"):
+            raise RuntimeError("kernel init failed")
+        return dummy_model
+
+    monkeypatch.setattr(
+        transformers.AutoModelForCausalLM,
+        "from_pretrained",
+        staticmethod(_fake_fallback),
+    )
+    adapter_fb = resolve_adapter(TargetRef(hf_model_id="dummy/model"))
+    assert isinstance(adapter_fb, TorchWeightAdapter)
+    assert [c["use_kernels"] for c in calls] == [True, False]
+
+    calls.clear()
+    monkeypatch.setattr(torch_adapter_mod, "_has_triton", lambda: False)
+    monkeypatch.setattr(
+        transformers.AutoModelForCausalLM, "from_pretrained", staticmethod(_fake_ok)
+    )
+    resolve_adapter(TargetRef(hf_model_id="dummy/model"))
+    assert calls[-1]["use_kernels"] is False

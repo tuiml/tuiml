@@ -208,3 +208,107 @@ def test_mcp_wsp_trace_contrast_and_collapse_control(tmp_path):
     )
     assert res_cc["status"] == "success"
     assert res_cc["collapse_control"]["collapse_selectivity"] > 0.0
+
+    res_svd = execute_tool(
+        "tuiml_wsp_trace",
+        target=model_id,
+        data="wsp_pos_ds",
+        mode="contrast",
+        contrast_data="wsp_neg_ds",
+        contrast_svd=True,
+        include_attention=False,
+        monitor_layer="h2",
+        top_k=4,
+    )
+    assert res_svd["status"] == "success"
+    assert len(res_svd["writers"]) == 2
+
+    res_cc_svd = execute_tool(
+        "tuiml_wsp_trace",
+        target=model_id,
+        data="wsp_pos_ds",
+        mode="collapse_control",
+        contrast_data="wsp_neg_ds",
+        contrast_svd=True,
+        edit_spec=edit_spec,
+        monitor_layer="h2",
+    )
+    assert res_cc_svd["status"] == "success"
+    assert res_cc_svd["collapse_control"]["collapse_selectivity"] > 0.0
+
+
+def test_svd_contrast_attention_head_attribution_and_axis_scale_control():
+    from tuiml.wsp import compute_contrast_svd_direction
+
+    class _MockAttnModel(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.self_attn = torch.nn.Module()
+            self.self_attn.head_dim = 4
+            self.self_attn.num_heads = 2
+            self.self_attn.o_proj = torch.nn.Linear(8, 8, bias=False)
+            self.mlp = torch.nn.Module()
+            self.mlp.down_proj = torch.nn.Linear(16, 8, bias=False)
+            with torch.no_grad():
+                self.self_attn.o_proj.weight.zero_()
+                # Head 1 (cols 4..7) writes strongly along residual axis 2
+                self.self_attn.o_proj.weight[2, 4:8] = 1.5
+                self.mlp.down_proj.weight.zero_()
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            return self.self_attn.o_proj(x) + self.mlp.down_proj(
+                torch.cat([x, torch.zeros_like(x)], dim=-1)
+            )
+
+    model = _MockAttnModel()
+    adapter = TorchWeightAdapter(model)
+
+    rng = np.random.default_rng(7)
+    pos = []
+    neg = []
+    for _ in range(6):
+        base = rng.normal(0.0, 0.05, size=(1, 4, 8)).astype(np.float32)
+        hi = base.copy()
+        hi[:, :, 4:8] += 1.0  # Activate attention head 1 columns
+        pos.append(torch.from_numpy(hi))
+        neg.append(torch.from_numpy(base))
+
+    u_svd = compute_contrast_svd_direction(
+        adapter, pos, neg, monitor_layer="self_attn.o_proj", tail_tokens=2
+    )
+    assert u_svd.shape == (8,)
+    assert abs(float(u_svd[2])) > 0.9
+
+    contrast = contrast_activations(
+        adapter, pos, neg, layers=["self_attn.o_proj", "mlp.down_proj"], tail_tokens=2
+    )
+    ranked = attribute_upstream_writers(adapter, contrast, u_ref=u_svd, top_k_cols=4)
+    attn_entry = next(r for r in ranked if r["layer"] == "self_attn.o_proj")
+    assert attn_entry["head_dim"] == 4
+    assert attn_entry["num_heads"] == 2
+    assert attn_entry["top_heads"][0]["head"] == 1
+    assert "top_heads" not in next(r for r in ranked if r["layer"] == "mlp.down_proj")
+
+    edit_spec = {
+        "operations": [
+            {
+                "op": "axis_scale",
+                "tensor_path": "self_attn.o_proj.weight",
+                "axis": 1,
+                "indices": [4, 5, 6, 7],
+                "scale": 0.0,
+            }
+        ]
+    }
+    res = score_downstream_collapse(
+        adapter,
+        edit_spec,
+        pos,
+        neg,
+        monitor_layer="self_attn.o_proj",
+        u_ref=u_svd,
+        tail_tokens=2,
+        seed=0,
+    )
+    assert res["collapse"] > 1.0
+    assert res["collapse_selectivity"] > 0.5

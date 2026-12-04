@@ -296,6 +296,106 @@ def compare_outputs(
     return _compare_logit_arrays(base_logits, edited_logits)
 
 
+def _pool_sample_rows(tensor: Any, tail_tokens: int) -> np.ndarray:
+    """Detach tensor to float32 CPU numpy and pool trailing tokens -> (B, D)."""
+    arr: np.ndarray = np.asarray(
+        tensor.detach().float().cpu().numpy(), dtype=np.float32
+    )
+    if arr.ndim >= 3:
+        return np.asarray(arr[:, -tail_tokens:, :].mean(axis=1), dtype=np.float32)
+    if arr.ndim == 2:
+        return arr
+    return np.asarray(arr.reshape(1, -1), dtype=np.float32)
+
+
+def _is_attention_proj(layer_name: str) -> bool:
+    """Return True if layer_name appears to be an attention output projection."""
+    low = layer_name.lower()
+    if any(tok in low for tok in ("mlp", "ffn", "gate_proj", "up_proj", "down_proj")):
+        return False
+    return low.endswith((".o_proj", ".out_proj", ".c_proj", ".wo")) or "attn" in low
+
+
+def _infer_head_dim(
+    adapter: WeightAdapter,
+    modules: dict[str, Any],
+    layer_name: str,
+    in_features: int,
+    explicit_head_dim: int | None = None,
+) -> int | None:
+    """Infer attention head_dim when ``layer_name`` is an attention output projection."""
+    if not _is_attention_proj(layer_name):
+        return None
+    if explicit_head_dim is not None:
+        if (
+            explicit_head_dim > 0
+            and in_features % explicit_head_dim == 0
+            and (in_features // explicit_head_dim) >= 2
+        ):
+            return int(explicit_head_dim)
+        return None
+
+    parent_name = layer_name.rsplit(".", 1)[0] if "." in layer_name else ""
+    parent_mod = modules.get(parent_name) if parent_name else None
+    is_linear_attn = "linear_attn" in layer_name.lower()
+
+    if parent_mod is not None:
+        dim_attrs = (
+            ("head_v_dim", "v_head_dim", "head_dim")
+            if is_linear_attn
+            else ("head_dim", "head_v_dim", "v_head_dim")
+        )
+        for attr in dim_attrs:
+            val = getattr(parent_mod, attr, None)
+            if (
+                isinstance(val, int)
+                and val > 0
+                and in_features % val == 0
+                and (in_features // val) >= 2
+            ):
+                return int(val)
+        count_attrs = (
+            ("num_v_heads", "num_value_heads", "num_heads", "num_attention_heads")
+            if is_linear_attn
+            else ("num_heads", "num_attention_heads", "num_v_heads", "num_value_heads")
+        )
+        for attr in count_attrs:
+            val = getattr(parent_mod, attr, None)
+            if isinstance(val, int) and val >= 2 and in_features % val == 0:
+                return int(in_features // val)
+
+    model = getattr(adapter, "model", None)
+    cfg = getattr(model, "config", None)
+    text_cfg = getattr(cfg, "text_config", cfg) if cfg is not None else None
+    if text_cfg is not None:
+        if is_linear_attn:
+            v_dim = getattr(text_cfg, "linear_value_head_dim", None)
+            if (
+                isinstance(v_dim, int)
+                and v_dim > 0
+                and in_features % v_dim == 0
+                and (in_features // v_dim) >= 2
+            ):
+                return int(v_dim)
+            v_cnt = getattr(text_cfg, "linear_num_value_heads", None)
+            if isinstance(v_cnt, int) and v_cnt >= 2 and in_features % v_cnt == 0:
+                return int(in_features // v_cnt)
+        else:
+            h_dim = getattr(text_cfg, "head_dim", None)
+            if (
+                isinstance(h_dim, int)
+                and h_dim > 0
+                and in_features % h_dim == 0
+                and (in_features // h_dim) >= 2
+            ):
+                return int(h_dim)
+            for attr in ("num_attention_heads", "num_heads", "n_head"):
+                cnt = getattr(text_cfg, attr, None)
+                if isinstance(cnt, int) and cnt >= 2 and in_features % cnt == 0:
+                    return int(in_features // cnt)
+    return None
+
+
 def contrast_activations(
     adapter: WeightAdapter,
     pos_inputs: list[Any],
@@ -329,30 +429,8 @@ def contrast_activations(
                 def _hk(_mod, inp, out):
                     x_t = inp[0] if isinstance(inp, (tuple, list)) else inp
                     y_t = out[0] if isinstance(out, (tuple, list)) else out
-                    if x_t.ndim >= 3:
-                        x_slice = (
-                            x_t[:, -tail_tokens:, :]
-                            .detach()
-                            .float()
-                            .cpu()
-                            .numpy()
-                            .mean(axis=(0, 1))
-                        )
-                    else:
-                        x_slice = x_t.detach().float().cpu().numpy().mean(axis=0)
-                    if y_t.ndim >= 3:
-                        y_slice = (
-                            y_t[:, -tail_tokens:, :]
-                            .detach()
-                            .float()
-                            .cpu()
-                            .numpy()
-                            .mean(axis=(0, 1))
-                        )
-                    else:
-                        y_slice = y_t.detach().float().cpu().numpy().mean(axis=0)
-                    buf_in[key].append(x_slice)
-                    buf_out[key].append(y_slice)
+                    buf_in[key].append(_pool_sample_rows(x_t, tail_tokens))
+                    buf_out[key].append(_pool_sample_rows(y_t, tail_tokens))
 
                 return _hk
 
@@ -363,8 +441,8 @@ def contrast_activations(
                 _forward_model(adapter, sample)
 
         return (
-            {n: np.mean(buf_in[n], axis=0) for n in target_names},
-            {n: np.mean(buf_out[n], axis=0) for n in target_names},
+            {n: np.concatenate(buf_in[n], axis=0).mean(axis=0) for n in target_names},
+            {n: np.concatenate(buf_out[n], axis=0).mean(axis=0) for n in target_names},
         )
 
     pos_in, pos_out = _collect(pos_inputs)
@@ -383,24 +461,76 @@ def contrast_activations(
     }
 
 
+def compute_contrast_svd_direction(
+    adapter: WeightAdapter,
+    pos_inputs: list[Any],
+    neg_inputs: list[Any],
+    monitor_layer: str,
+    tail_tokens: int = 16,
+) -> np.ndarray:
+    """Compute principal contrast direction at ``monitor_layer`` via thin SVD of sample differences."""
+    if not pos_inputs or not neg_inputs:
+        raise ValueError("Both pos_inputs and neg_inputs must be non-empty.")
+
+    modules = _resolve_modules(adapter)
+    _, mon_mod = _lookup_module(modules, monitor_layer)
+
+    def _collect_vecs(samples: list[Any]) -> np.ndarray:
+        buf: list[np.ndarray] = []
+
+        def _hk(_m, _inp, out):
+            y_t = out[0] if isinstance(out, (tuple, list)) else out
+            buf.append(_pool_sample_rows(y_t, tail_tokens))
+
+        with _managed_forward_hooks([(mon_mod, _hk)]):
+            for sample in samples:
+                _forward_model(adapter, sample)
+        return np.concatenate(buf, axis=0)
+
+    pos_vecs = _collect_vecs(pos_inputs)
+    neg_vecs = _collect_vecs(neg_inputs)
+
+    if pos_vecs.shape[0] == neg_vecs.shape[0]:
+        diffs = pos_vecs - neg_vecs
+    else:
+        diffs = pos_vecs - np.mean(neg_vecs, axis=0, keepdims=True)
+
+    if float(np.linalg.norm(diffs)) < 1e-12:
+        return np.zeros(diffs.shape[1], dtype=np.float32)
+
+    _, _, vh = np.linalg.svd(diffs.astype(np.float64), full_matrices=False)
+    u_ref = vh[0].astype(np.float64)
+    mean_diff = np.mean(diffs.astype(np.float64), axis=0)
+    if float(np.dot(u_ref, mean_diff)) < 0.0:
+        u_ref = -u_ref
+    u_ref /= np.linalg.norm(u_ref) + 1e-12
+    return np.asarray(u_ref, dtype=np.float32)
+
+
 def attribute_upstream_writers(
     adapter: WeightAdapter,
     contrast: dict[str, dict[str, np.ndarray]],
     downstream_layers: list[str] | None = None,
     top_k_cols: int = 64,
+    u_ref: np.ndarray | None = None,
+    head_dim: int | None = None,
 ) -> list[dict[str, Any]]:
-    """Rank layers by how strongly a sparse set of columns writes into the persistent contrast direction."""
+    """Rank layers (and attention heads when applicable) by sparse column contribution to ``u_ref``."""
     layer_names = list(contrast.keys())
     if not layer_names:
         return []
 
-    if downstream_layers is None:
-        # Use the final quarter of layers to define the persistent residual-stream contrast direction
-        start = max(0, len(layer_names) - max(1, len(layer_names) // 4))
-        downstream_layers = layer_names[start:]
+    if u_ref is None:
+        if downstream_layers is None:
+            start = max(0, len(layer_names) - max(1, len(layer_names) // 4))
+            downstream_layers = layer_names[start:]
+        u_vec = np.sum([contrast[n]["delta_out"] for n in downstream_layers], axis=0)
+        u_vec = np.asarray(u_vec, dtype=np.float32)
+    else:
+        u_vec = np.asarray(u_ref, dtype=np.float32).copy()
 
-    u_ref = np.sum([contrast[n]["delta_out"] for n in downstream_layers], axis=0)
-    u_ref = u_ref / (np.linalg.norm(u_ref) + 1e-12)
+    u_vec = u_vec / (float(np.linalg.norm(u_vec)) + 1e-12)
+    modules = _resolve_modules(adapter)
 
     ranked: list[dict[str, Any]] = []
     for n in layer_names:
@@ -408,31 +538,51 @@ def attribute_upstream_writers(
         if not adapter.has_tensor(w_path):
             continue
         w = adapter.read_tensor(w_path).astype(np.float32, copy=False)
-        if w.ndim != 2 or w.shape[0] != u_ref.shape[0]:
+        if w.ndim != 2 or w.shape[0] != u_vec.shape[0]:
             continue
 
         d_in = contrast[n]["delta_in"]
         d_out = contrast[n]["delta_out"]
-        writer_align = float(np.dot(d_out, u_ref))
+        writer_align = float(np.dot(d_out, u_vec))
 
-        # Per-column contribution to u_ref: delta_a_in[j] * <W[:, j], u_ref>
-        col_contrib = d_in * (w.T @ u_ref)
+        # Per-column contribution to u_vec: delta_a_in[j] * <W[:, j], u_vec>
+        col_contrib = d_in * (w.T @ u_vec)
         k = min(top_k_cols, len(col_contrib))
         top_cols = [int(i) for i in np.argsort(-np.abs(col_contrib))[:k]]
         top_score = float(np.sum(np.abs(col_contrib[top_cols])))
         total_score = float(np.sum(np.abs(col_contrib))) + 1e-12
 
-        ranked.append(
-            {
-                "layer": n,
-                "tensor_path": w_path,
-                "writer_alignment": writer_align,
-                "top_cols_score": top_score,
-                "concentration_ratio": float(top_score / total_score),
-                "top_cols": top_cols,
-                "u_ref": u_ref,
-            }
-        )
+        entry: dict[str, Any] = {
+            "layer": n,
+            "tensor_path": w_path,
+            "writer_alignment": writer_align,
+            "top_cols_score": top_score,
+            "concentration_ratio": float(top_score / total_score),
+            "top_cols": top_cols,
+            "u_ref": u_vec,
+        }
+
+        eff_head_dim = _infer_head_dim(adapter, modules, n, w.shape[1], head_dim)
+        if eff_head_dim is not None:
+            num_heads = w.shape[1] // eff_head_dim
+            blocks = col_contrib.reshape(num_heads, eff_head_dim)
+            head_abs = np.sum(np.abs(blocks), axis=1)
+            head_signed = np.sum(blocks, axis=1)
+            head_order = np.argsort(-head_abs)
+            entry["head_dim"] = int(eff_head_dim)
+            entry["num_heads"] = int(num_heads)
+            entry["top_heads"] = [
+                {
+                    "head": int(h),
+                    "abs_score": float(head_abs[h]),
+                    "signed_score": float(head_signed[h]),
+                    "col_start": int(h * eff_head_dim),
+                    "col_end": int((h + 1) * eff_head_dim),
+                }
+                for h in head_order
+            ]
+
+        ranked.append(entry)
 
     ranked.sort(key=lambda r: r["top_cols_score"], reverse=True)
     return ranked
@@ -484,21 +634,7 @@ def evaluate_teacher_forced_control(
         revert_delta(adapter, rec.delta_id, delta_store=store)
 
         # 2. Build norm-matched random control on the exact same layers
-        rand_ops = []
-        for op in edit_spec.get("operations", []):
-            if op.get("op") != "low_rank_update":
-                continue
-            u = np.asarray(op["u"], dtype=np.float32)
-            v = np.asarray(op["v"], dtype=np.float32)
-            s = np.asarray(op.get("s", [1.0]), dtype=np.float32)
-            ru = rng.normal(size=u.shape).astype(np.float32)
-            ru /= np.linalg.norm(ru, axis=0, keepdims=True) + 1e-12
-            rv = np.zeros_like(v)
-            nz = int(np.sum(np.abs(v) > 1e-12)) or min(64, v.shape[0])
-            chosen = rng.choice(v.shape[0], size=min(nz, v.shape[0]), replace=False)
-            rv[chosen] = rng.normal(size=(len(chosen), v.shape[1])).astype(np.float32)
-            rv /= np.linalg.norm(rv, axis=0, keepdims=True) + 1e-12
-            rand_ops.append({**op, "u": ru.tolist(), "v": rv.tolist(), "s": s.tolist()})
+        rand_ops = _build_random_control_ops(adapter, edit_spec, rng)
 
         if rand_ops:
             rec_r, _ = apply_edit(
@@ -528,6 +664,48 @@ def evaluate_teacher_forced_control(
     }
 
 
+def _build_random_control_ops(
+    adapter: WeightAdapter, edit_spec: dict[str, Any], rng: np.random.Generator
+) -> list[dict[str, Any]]:
+    """Build norm/count-matched random control operations on the same target tensors."""
+    rand_ops: list[dict[str, Any]] = []
+    for op in edit_spec.get("operations", []):
+        kind = op.get("op")
+        if kind == "low_rank_update":
+            u = np.asarray(op["u"], dtype=np.float32)
+            v = np.asarray(op["v"], dtype=np.float32)
+            ru = np.asarray(rng.normal(size=u.shape), dtype=np.float32)
+            ru /= np.linalg.norm(ru, axis=0, keepdims=True) + 1e-12
+            rv = np.zeros_like(v)
+            nz = int(np.sum(np.abs(v) > 1e-12)) or min(64, v.shape[0])
+            chosen = rng.choice(v.shape[0], size=min(nz, v.shape[0]), replace=False)
+            rv[chosen] = np.asarray(
+                rng.normal(size=(len(chosen), v.shape[1])), dtype=np.float32
+            )
+            rv /= np.linalg.norm(rv, axis=0, keepdims=True) + 1e-12
+            s_val = (
+                np.asarray(op["s"], dtype=np.float32).tolist()
+                if op.get("s") is not None
+                else None
+            )
+            rand_ops.append({**op, "u": ru.tolist(), "v": rv.tolist(), "s": s_val})
+        elif kind == "axis_scale":
+            shape = adapter.get_tensor_info(str(op["tensor_path"])).canonical_shape
+            axis = int(op.get("axis", 0))
+            dim = shape[axis]
+            k = len(set(op.get("indices", [])))
+            if k > 0 and dim > 0:
+                chosen = rng.choice(dim, size=min(k, dim), replace=False)
+                rand_ops.append({**op, "indices": [int(i) for i in chosen]})
+        elif kind == "sparse_override":
+            shape = adapter.get_tensor_info(str(op["tensor_path"])).canonical_shape
+            k = len(op.get("indices", []))
+            if k > 0 and shape:
+                coords = np.column_stack([rng.integers(0, d, size=k) for d in shape])
+                rand_ops.append({**op, "indices": coords.tolist()})
+    return rand_ops
+
+
 def score_downstream_collapse(
     adapter: WeightAdapter,
     edit_spec: dict[str, Any],
@@ -553,23 +731,12 @@ def score_downstream_collapse(
 
         def _hk(_m, _inp, out):
             y_t = out[0] if isinstance(out, (tuple, list)) else out
-            if y_t.ndim >= 3:
-                arr = (
-                    y_t[:, -tail_tokens:, :]
-                    .detach()
-                    .float()
-                    .cpu()
-                    .numpy()
-                    .mean(axis=(0, 1))
-                )
-            else:
-                arr = y_t.detach().float().cpu().numpy().mean(axis=0)
-            buf.append(arr)
+            buf.append(_pool_sample_rows(y_t, tail_tokens))
 
         with _managed_forward_hooks([(mon_mod, _hk)]):
             for inp in pos_inputs:
                 _forward_model(adapter, inp)
-        return float(np.dot(np.mean(buf, axis=0), u_unit))
+        return float(np.dot(np.concatenate(buf, axis=0).mean(axis=0), u_unit))
 
     def _collect_neg_logits() -> np.ndarray:
         arrs = []
@@ -594,21 +761,7 @@ def score_downstream_collapse(
         ).kl_divergence
         revert_delta(adapter, rec.delta_id, delta_store=store)
 
-        rand_ops = []
-        for op in edit_spec.get("operations", []):
-            if op.get("op") != "low_rank_update":
-                continue
-            u = np.asarray(op["u"], dtype=np.float32)
-            v = np.asarray(op["v"], dtype=np.float32)
-            s = np.asarray(op.get("s", [1.0]), dtype=np.float32)
-            ru = rng.normal(size=u.shape).astype(np.float32)
-            ru /= np.linalg.norm(ru, axis=0, keepdims=True) + 1e-12
-            rv = np.zeros_like(v)
-            nz = int(np.sum(np.abs(v) > 1e-12)) or min(64, v.shape[0])
-            chosen = rng.choice(v.shape[0], size=min(nz, v.shape[0]), replace=False)
-            rv[chosen] = rng.normal(size=(len(chosen), v.shape[1])).astype(np.float32)
-            rv /= np.linalg.norm(rv, axis=0, keepdims=True) + 1e-12
-            rand_ops.append({**op, "u": ru.tolist(), "v": rv.tolist(), "s": s.tolist()})
+        rand_ops = _build_random_control_ops(adapter, edit_spec, rng)
 
         if rand_ops:
             rec_r, _ = apply_edit(

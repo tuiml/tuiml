@@ -17,8 +17,8 @@ Follow this 6-step loop whenever repairing circuits, removing biases, or applyin
    - `mode="svd"` or `mode="diff"` to inspect singular value spectra or compare checkpoints.
 2. **Trace & Attribute (`tuiml_wsp_trace`):**
    - `mode="summary"`: capture intermediate layer activation statistics on a diagnostic batch (`data`).
-   - `mode="contrast"`: compare `data` (target/failure samples) against `contrast_data` (productive baseline) to rank upstream 2D writer layers and columns (`top_cols`, `top_cols_score`, `concentration_ratio`).
-   - `mode="collapse_control"`: test a candidate `edit_spec` against a norm-matched random column control by measuring downstream activation collapse at `monitor_layer` and KL divergence on `contrast_data`.
+   - `mode="contrast"`: compare `data` (target/failure samples) against `contrast_data` (productive baseline) to rank upstream 2D writer layers and columns (`top_cols`, `top_cols_score`, `concentration_ratio`). Set `contrast_svd=true` (optionally with `monitor_layer`) to derive `u_ref` via thin SVD of sample differences, keep `include_attention=true` (default) to include attention `o_proj`/`out_proj` layers with per-head `top_heads` attribution (or pass `head_dim` explicitly), or set `include_attention=false` to restrict automatic discovery to MLP layers.
+   - `mode="collapse_control"`: test a candidate `edit_spec` (`low_rank_update`, `axis_scale`, or `sparse_override`) against a norm/count-matched random control by measuring downstream activation collapse at `monitor_layer` and KL divergence on `contrast_data` (supports `contrast_svd=true`).
 3. **Ablate (`tuiml_wsp_ablate`):**
    - Temporarily ablate candidate units (`mode="zero" | "mean" | "scale"`) to measure causal logit/KL shifts and argmax flips before mutating weights.
 4. **Validate (`tuiml_wsp_validate_edit`):**
