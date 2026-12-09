@@ -318,6 +318,11 @@ def _make_splits(X, y, task, cv, test_size, stratify, repeats, seed):
     """
     from tuiml.evaluation.splitting import KFold, StratifiedKFold, train_test_split
 
+    if cv and cv > len(X):
+        raise ValueError(
+            f"Cannot use {cv} folds with only {len(X)} samples."
+        )
+
     use_stratify = stratify and task == "classification" and y is not None
     splits = []
     for repeat in range(max(1, repeats)):
@@ -629,32 +634,39 @@ class Benchmark:
             random_seed = 42
         self.random_seed = random_seed
 
-        # Task: explicit override, else inferred from the model components
+        # Validate model kinds before selecting the task
+        kinds = set()
+        for spec in self._model_specs:
+            try:
+                cls = registry.get(spec["name"])
+            except KeyError:
+                raise ValueError(
+                    f"Algorithm '{spec['name']}' not found in hub. "
+                    f"Use list_algorithms() to see available options."
+                )
+            # Forecasters register as regressors; their tags tell them
+            # apart, exactly as Workflow does.
+            try:
+                tags = cls.get_component_info().get("tags") or []
+            except Exception:
+                tags = []
+            component_type = getattr(cls, "_component_type", None)
+            if "timeseries" in tags:
+                kinds.add("forecasting")
+            elif component_type == ComponentType.REGRESSOR:
+                kinds.add("regression")
+            elif component_type == ComponentType.CLUSTERER:
+                kinds.add("clustering")
+            else:
+                kinds.add("classification")
+
+        if "classification" in kinds and "regression" in kinds:
+            raise ValueError(
+                "Cannot mix classifier and regressor models "
+                "in the same benchmark."
+            )
+
         if task is None:
-            kinds = set()
-            for spec in self._model_specs:
-                try:
-                    cls = registry.get(spec["name"])
-                except KeyError:
-                    raise ValueError(
-                        f"Algorithm '{spec['name']}' not found in hub. "
-                        f"Use list_algorithms() to see available options."
-                    )
-                # Forecasters register as regressors; their tags tell them
-                # apart, exactly as Workflow does.
-                try:
-                    tags = cls.get_component_info().get("tags") or []
-                except Exception:
-                    tags = []
-                component_type = getattr(cls, "_component_type", None)
-                if "timeseries" in tags:
-                    kinds.add("forecasting")
-                elif component_type == ComponentType.REGRESSOR:
-                    kinds.add("regression")
-                elif component_type == ComponentType.CLUSTERER:
-                    kinds.add("clustering")
-                else:
-                    kinds.add("classification")
             task = kinds.pop() if len(kinds) == 1 else "classification"
         elif task not in _DEFAULT_METRICS:
             raise ValueError(
