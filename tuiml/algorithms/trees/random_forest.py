@@ -834,12 +834,13 @@ class BalancedRandomForestClassifier(RandomForestClassifier):
     Examples
     --------
     >>> from tuiml.datasets import load_iris
+    >>> from tuiml.algorithms.trees import BalancedRandomForestClassifier
     >>> data = load_iris()
-    >>> X = data.data
-    >>> y = data.target
+    >>> X = data.X
+    >>> y = data.y
     >>> clf = BalancedRandomForestClassifier(n_estimators=3, random_state=42)
     >>> clf.fit(X, y)
-    BalancedRandomForestClassifier(...)
+    BalancedRandomForestClassifier(n_estimators=3, n_features=4)
     >>> clf.predict(X[:3])
     array([0, 0, 0])
     """

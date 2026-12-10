@@ -131,11 +131,11 @@ class EasyEnsembleClassifier(Classifier):
     >>> from tuiml.datasets import load_iris
     >>> from tuiml.algorithms.ensemble import EasyEnsembleClassifier
     >>> data = load_iris()
-    >>> X = data.data
-    >>> y = data.target
+    >>> X = data.X
+    >>> y = data.y
     >>> clf = EasyEnsembleClassifier(n_estimators=3, random_state=42)
     >>> clf.fit(X, y)
-    EasyEnsembleClassifier(...)
+    EasyEnsembleClassifier(n_estimators=3, adaboost_estimators=50)
     >>> clf.predict(X[:3])
     array([0, 0, 0])
     """
