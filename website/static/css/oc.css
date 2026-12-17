@@ -741,6 +741,8 @@
         border: 1px solid var(--hairline);
         flex-shrink: 0;
     }
+    /* About page: landscape team photos, all the same size */
+    .person-list--photo .person img { width: 190px; height: 150px; }
     .person-name { font-size: 16px; font-weight: 700; color: var(--ink); line-height: 1.4; padding-right: 64px; }
     .person-role { font-size: 13px; color: var(--accent-deep); padding-right: 64px; }
     .person-org { font-size: 12px; color: var(--mute); margin-bottom: 8px; }
@@ -748,6 +750,7 @@
     @media (max-width: 640px) {
         .person { flex-direction: column; }
         .person img { width: 96px; height: 96px; }
+        .person-list--photo .person img { width: 100%; max-width: 320px; height: auto; aspect-ratio: 462 / 364; }
     }
 
     /* ============================ Data tables ============================
