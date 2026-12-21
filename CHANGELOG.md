@@ -64,6 +64,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `load_skill()`.
 
 ### Fixed
+- `Benchmark` now raises a clear `ValueError` when the number of
+  cross-validation folds exceeds the number of samples, instead of failing
+  with an `IndexError`.
+- `Benchmark` rejects mixed classifier and regressor models at construction
+  time instead of evaluating them with incompatible metrics.
 - `HashingVectorizer` hashed tokens with Python's salted built-in `hash`, so
   feature indices changed from one process to the next and a bucket collision
   in `binary` mode could produce a count of 2. It now uses a stable BLAKE2b
