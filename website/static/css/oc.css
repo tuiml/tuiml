@@ -776,6 +776,13 @@
     .oc-table .best { color: var(--green); font-weight: 700; background: rgba(13, 148, 136, 0.08); }
     .oc-table .na { color: var(--mute); }
     .oc-table .tmo { color: var(--orange); font-size: 12px; }
+    /* Text tables (e.g. a schedule): left aligned, wrapping cells, no horizontal scroll. */
+    .oc-table-text { table-layout: fixed; }
+    .oc-table-text th, .oc-table-text td { text-align: left; white-space: normal; vertical-align: top; }
+    .oc-table-text td:first-child { white-space: nowrap; }
+    .oc-table-text .col-time { width: 9.5em; }
+    .oc-table-text .col-part { width: 38%; }
+    .oc-table-text tr.oc-break td { color: var(--mute); font-style: italic; background: var(--soft); }
     /* On a phone the wrap scrolls sideways, and a nowrap label column
        (HR_Analytics_Job_Change_of_Data_Scientists) was wider than the screen on
        its own — you scrolled past the names to reach the scores and then had
